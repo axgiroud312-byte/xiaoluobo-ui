@@ -1,0 +1,248 @@
+import { ipcMain, dialog, shell, BrowserWindow } from 'electron'
+import { readFile } from 'fs/promises'
+import { extname } from 'path'
+import { IPC } from '@shared/constants/ipc-channels'
+import { configStore } from '../services/config-store/store'
+import { GrasiService } from '../services/api-client/grasi.service'
+import { DashScopeService } from '../services/api-client/dashscope.service'
+import { TaskQueue } from '../services/task-queue/queue'
+import { TaskExecutor } from '../services/task-queue/executor'
+import { TemplateStore } from '../services/template/template-store'
+import { logger } from '../services/logger/logger'
+import type { TaskConfig, TrialGenerateParams, PromptGenerateParams } from '@shared/types/task.types'
+
+// 初始化所有服务
+const grasiService = new GrasiService(configStore)
+const dashScopeService = new DashScopeService(configStore)
+const taskQueue = new TaskQueue(configStore)
+const taskExecutor = new TaskExecutor(taskQueue, grasiService, dashScopeService, configStore)
+const templateStore = new TemplateStore(configStore)
+
+// 辅助：获取主窗口并发送事件
+function sendToRenderer(channel: string, data: unknown): void {
+  const wins = BrowserWindow.getAllWindows()
+  if (wins.length > 0) {
+    wins[0].webContents.send(channel, data)
+  }
+}
+
+// 注册执行器的事件回调 → 转发到渲染进程
+taskExecutor.onProgress((progress) => sendToRenderer(IPC.TASK_PROGRESS, progress))
+taskExecutor.onComplete((result) => sendToRenderer(IPC.TASK_COMPLETE, result))
+taskExecutor.onError((error) => sendToRenderer(IPC.TASK_ERROR, error))
+taskExecutor.getRetryManager().onModelSwitched((info) => sendToRenderer(IPC.TASK_MODEL_SWITCHED, info))
+
+// 统一注册所有 IPC handler
+export function registerAllIpcHandlers(): void {
+  registerFileHandlers()
+  registerSettingsHandlers()
+  registerTaskHandlers()
+  registerPromptHandlers()
+  registerTemplateHandlers()
+  registerApiHandlers()
+  logger.info('所有 IPC handler 已注册')
+}
+
+// ── 文件操作 ──
+
+function registerFileHandlers(): void {
+  ipcMain.handle(IPC.FILE_SELECT_DIRECTORY, async () => {
+    const result = await dialog.showOpenDialog({
+      properties: ['openDirectory', 'createDirectory'],
+      title: '选择保存目录'
+    })
+    return result.canceled ? null : result.filePaths[0]
+  })
+
+  ipcMain.handle(IPC.FILE_SELECT_IMAGES, async () => {
+    const result = await dialog.showOpenDialog({
+      properties: ['openFile', 'multiSelections'],
+      title: '选择产品图片',
+      filters: [
+        { name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }
+      ]
+    })
+    return result.canceled ? [] : result.filePaths
+  })
+
+  ipcMain.handle(IPC.FILE_READ_IMAGE_BASE64, async (_event, filePath: string) => {
+    const buffer = await readFile(filePath)
+    const ext = extname(filePath).slice(1).toLowerCase()
+    const mimeMap: Record<string, string> = {
+      png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+      webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp'
+    }
+    return `data:${mimeMap[ext] || 'image/png'};base64,${buffer.toString('base64')}`
+  })
+
+  ipcMain.handle(IPC.FILE_OPEN_IN_EXPLORER, async (_event, dirPath: string) => {
+    await shell.openPath(dirPath)
+  })
+}
+
+// ── 设置 ──
+
+function registerSettingsHandlers(): void {
+  ipcMain.handle(IPC.SETTINGS_GET, async (_event, key: string) => {
+    return configStore.getNestedSetting(key)
+  })
+
+  ipcMain.handle(IPC.SETTINGS_SET, async (_event, key: string, value: unknown) => {
+    configStore.setNestedSetting(key, value)
+    // 密钥更新后同步到 API 客户端
+    if (key === 'apiKeys.grasi') grasiService.updateApiKey(value as string)
+    if (key === 'apiKeys.dashscope') dashScopeService.updateApiKey(value as string)
+  })
+
+  ipcMain.handle(IPC.SETTINGS_GET_ALL, async () => {
+    return configStore.getSettings()
+  })
+}
+
+// ── 任务 ──
+
+function registerTaskHandlers(): void {
+  ipcMain.handle(IPC.TASK_CREATE, async (_event, config: TaskConfig) => {
+    const id = taskQueue.enqueue(config)
+    return [id]
+  })
+
+  ipcMain.handle(IPC.TASK_GET_LIST, async () => {
+    return taskQueue.getAll()
+  })
+
+  ipcMain.handle(IPC.TASK_RUN_ALL, async () => {
+    // 异步执行，不阻塞 IPC 响应
+    taskExecutor.runAll().catch(err => {
+      logger.error('执行器异常', err)
+    })
+  })
+
+  ipcMain.handle(IPC.TASK_PAUSE, async () => {
+    taskExecutor.pause()
+  })
+
+  ipcMain.handle(IPC.TASK_RESUME, async () => {
+    taskExecutor.resume().catch(err => {
+      logger.error('恢复执行异常', err)
+    })
+  })
+
+  ipcMain.handle(IPC.TASK_CANCEL, async (_event, taskId: string) => {
+    taskQueue.cancel(taskId)
+    taskExecutor.cancel()
+  })
+
+  ipcMain.handle(IPC.TASK_REMOVE, async (_event, taskId: string) => {
+    taskQueue.remove(taskId)
+  })
+
+  ipcMain.handle(IPC.TASK_TRIAL_GENERATE, async (_event, params: TrialGenerateParams) => {
+    return taskExecutor.trialGenerate(params)
+  })
+
+  ipcMain.handle(IPC.TASK_ESTIMATE_COST, async () => {
+    return taskExecutor.estimateCost()
+  })
+
+  ipcMain.handle(IPC.TASK_HAS_CHECKPOINT, async () => {
+    return configStore.getCheckpoint()
+  })
+
+  ipcMain.handle(IPC.TASK_CLEAR_CHECKPOINT, async () => {
+    configStore.setCheckpoint(null)
+  })
+}
+
+// ── 提示词生成 ──
+
+function registerPromptHandlers(): void {
+  ipcMain.handle(IPC.PROMPT_GENERATE, async (_event, params: PromptGenerateParams) => {
+    logger.info('开始生成提示词', { language: params.language })
+
+    // 加载语言模板
+    const templateMap: Record<string, string> = { en: 'en.txt', ru: 'ru.txt', es: 'es.txt' }
+    const { app } = require('electron')
+    const { join } = require('path')
+    const { readFile: rf } = require('fs/promises')
+
+    let template = ''
+    const fileName = templateMap[params.language] ?? 'en.txt'
+    const paths = [
+      join(app.getAppPath(), 'templates', fileName),
+      join(process.resourcesPath ?? '', 'templates', fileName)
+    ]
+    for (const p of paths) {
+      try { template = await rf(p, 'utf-8'); break } catch { /* next */ }
+    }
+
+    const userMessage = `产品名称：${params.productName}\n设计风格：${params.designStyle}\n产品参数：${params.productParams}`
+
+    let response: { content: string }
+
+    if (params.productImages.length > 0) {
+      // 将图片路径转为 base64
+      const base64Images: string[] = []
+      for (const imgPath of params.productImages) {
+        try {
+          const buf = await rf(imgPath)
+          const ext = imgPath.split('.').pop()?.toLowerCase() ?? 'png'
+          const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
+          base64Images.push(`data:${mime};base64,${buf.toString('base64')}`)
+        } catch { /* skip */ }
+      }
+
+      response = await dashScopeService.visionCompletion({
+        model: params.visionModel,
+        systemMessage: template,
+        userMessage,
+        images: base64Images
+      })
+    } else {
+      response = await dashScopeService.chatCompletion({
+        model: params.textModel,
+        systemMessage: template,
+        userMessage
+      })
+    }
+
+    const groups = dashScopeService.parsePromptGroups(response.content)
+    sendToRenderer(IPC.PROMPT_GROUPS_READY, groups)
+  })
+}
+
+// ── 模板 ──
+
+function registerTemplateHandlers(): void {
+  ipcMain.handle(IPC.TEMPLATE_SAVE, async (_event, name: string, config: Partial<TaskConfig>) => {
+    return templateStore.save(name, config)
+  })
+
+  ipcMain.handle(IPC.TEMPLATE_LIST, async () => {
+    return templateStore.list()
+  })
+
+  ipcMain.handle(IPC.TEMPLATE_LOAD, async (_event, templateId: string) => {
+    return templateStore.load(templateId) ?? {}
+  })
+
+  ipcMain.handle(IPC.TEMPLATE_DELETE, async (_event, templateId: string) => {
+    templateStore.delete(templateId)
+  })
+}
+
+// ── API 代理 ──
+
+function registerApiHandlers(): void {
+  ipcMain.handle(IPC.API_CHECK_BALANCE, async (_event, provider: string) => {
+    if (provider === 'grasi') {
+      return grasiService.getBalance()
+    }
+    return 0
+  })
+
+  ipcMain.handle(IPC.API_CHECK_MODEL_STATUS, async (_event, model: string) => {
+    // 简化实现：默认可用
+    return true
+  })
+}
