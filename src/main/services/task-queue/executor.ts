@@ -12,6 +12,7 @@ import type {
   TaskInfo, TaskProgress, TaskResult, TaskError,
   PromptGroup, Checkpoint, TrialGenerateParams
 } from '@shared/types/task.types'
+import { DESIGN_CATEGORIES } from '@shared/constants/design-styles'
 
 type ProgressCallback = (progress: TaskProgress) => void
 type CompleteCallback = (result: TaskResult) => void
@@ -454,11 +455,17 @@ export class TaskExecutor {
       .filter(line => line.length > 0)
   }
 
-  // 从类目中随机抽取风格（简化实现）
+  // 从类目中随机抽取风格
   private pickRandomStyle(category: string): string {
-    // TODO: 从 design-styles.json 加载类目对应的风格列表后随机抽取
-    // 目前返回类目名作为风格
-    return category
+    const cat = DESIGN_CATEGORIES.find(c => c.name === category)
+    if (!cat || cat.styles.length === 0) {
+      this.logger.warn('未找到类目风格列表，使用类目名', { category })
+      return category
+    }
+    const idx = Math.floor(Math.random() * cat.styles.length)
+    const style = cat.styles[idx]
+    this.logger.info('随机抽取风格', { category, style })
+    return style
   }
 
   // 计算总进度百分比
