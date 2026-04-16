@@ -1,32 +1,65 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useBatchImageStore } from './store/batch-image.store'
 import { useTaskStore } from '@renderer/stores/task.store'
+import { useUiStore } from '@renderer/stores/ui.store'
 import ProductInfoForm from './components/ProductInfoForm.vue'
 import ModelSelector from './components/ModelSelector.vue'
 import PromptMatrix from './components/PromptMatrix.vue'
 import OutputGallery from './components/OutputGallery.vue'
+import TemplatePanel from './components/TemplatePanel.vue'
+import AppDialog from '@renderer/components/common/AppDialog.vue'
+import type { CostEstimate } from '@shared/types/task.types'
 
 const store = useBatchImageStore()
 const taskStore = useTaskStore()
+const ui = useUiStore()
 
+// 费用预估弹窗状态
+const showCostDialog = ref(false)
+const costEstimate = ref<CostEstimate | null>(null)
+const costLoading = ref(false)
+const creating = ref(false)
+
+// 点击新建任务 → 先弹费用预估
 async function handleCreateTask() {
-  await taskStore.createTask({
-    productImages: store.productImages,
-    productNumber: store.productNumber,
-    productName: store.productName,
-    language: store.language,
-    designStyle: store.designStyle,
-    productParams: store.productParams,
-    runCount: store.runCount,
-    aspectRatio: store.aspectRatio,
-    imageSize: store.imageSize,
-    randomStyle: store.randomStyle,
-    imageModel: store.imageModel,
-    textModel: store.textModel,
-    visionModel: store.visionModel,
-    titleConfig: store.titleConfig,
-    selectedGroupIds: store.selectedGroupIds
-  })
+  showCostDialog.value = true
+  costLoading.value = true
+  try {
+    costEstimate.value = await taskStore.estimateCost()
+  } catch {
+    // 余额查询失败也允许创建（可能是 GRASI 密钥未配）
+    costEstimate.value = null
+  } finally {
+    costLoading.value = false
+  }
+}
+
+// 确认创建
+async function confirmCreateTask() {
+  creating.value = true
+  try {
+    await taskStore.createTask({
+      productImages: store.productImages,
+      productNumber: store.productNumber,
+      productName: store.productName,
+      language: store.language,
+      designStyle: store.designStyle,
+      productParams: store.productParams,
+      runCount: store.runCount,
+      aspectRatio: store.aspectRatio,
+      imageSize: store.imageSize,
+      randomStyle: store.randomStyle,
+      imageModel: store.imageModel,
+      textModel: store.textModel,
+      visionModel: store.visionModel,
+      titleConfig: store.titleConfig,
+      selectedGroupIds: store.selectedGroupIds
+    })
+    showCostDialog.value = false
+  } finally {
+    creating.value = false
+  }
 }
 
 async function handleTrialGenerate() {
@@ -36,14 +69,18 @@ async function handleTrialGenerate() {
   )
   if (!firstGroup) return
 
-  const path = await window.api.task.trialGenerate({
-    promptGroup: firstGroup,
-    imageModel: store.imageModel,
-    aspectRatio: store.aspectRatio,
-    imageSize: store.imageSize,
-    referenceImages: store.productImages
-  })
-  store.trialPreviewPath = path
+  try {
+    const path = await window.api.task.trialGenerate({
+      promptGroup: firstGroup,
+      imageModel: store.imageModel,
+      aspectRatio: store.aspectRatio,
+      imageSize: store.imageSize,
+      referenceImages: store.productImages
+    })
+    store.trialPreviewPath = path
+  } catch (err) {
+    ui.error((err as Error).message || '试生成失败')
+  }
 }
 </script>
 
@@ -54,7 +91,6 @@ async function handleTrialGenerate() {
       <div class="flex-1">
         <div class="flex items-center gap-6 mb-4">
           <h1 class="text-5xl font-black text-ui-heading-blue">自动化配置中心</h1>
-          <!-- 执行状态徽章 -->
           <div
             v-if="taskStore.isRunning"
             class="bg-brand-gold/10 border border-brand-gold/30 text-ui-heading-blue px-5 py-2 rounded-full text-xs font-black tracking-widest flex items-center gap-3"
@@ -68,7 +104,6 @@ async function handleTrialGenerate() {
         </p>
       </div>
 
-      <!-- 实时负载卡片 -->
       <div class="w-80 app-card p-5 flex gap-5 bg-ui-header-bg/30 items-center border-l-4 border-l-brand-gold">
         <div class="flex-1">
           <p class="text-[10px] font-black text-ui-muted-blue uppercase mb-3 tracking-widest">Real-time Load</p>
@@ -94,34 +129,23 @@ async function handleTrialGenerate() {
     </header>
 
     <!-- 模型选择栏 -->
-    <ModelSelector
-      @create-task="handleCreateTask"
-    />
+    <ModelSelector />
 
     <!-- 主内容：两列布局 -->
     <div class="grid grid-cols-12 gap-10">
-      <!-- 左列：产品核心信息 -->
       <div class="col-span-12 xl:col-span-4">
         <ProductInfoForm />
       </div>
-
-      <!-- 右列：提示词矩阵 -->
       <div class="col-span-12 xl:col-span-8">
         <PromptMatrix />
       </div>
     </div>
 
     <!-- 试生成预览 -->
-    <div
-      v-if="store.trialPreviewPath"
-      class="app-card p-6 border-brand-gold"
-    >
+    <div v-if="store.trialPreviewPath" class="app-card p-6 border-brand-gold">
       <div class="flex items-center justify-between mb-3">
         <h3 class="font-serif font-black text-lg text-ui-heading-blue">试生成预览</h3>
-        <button
-          class="text-ui-muted-blue hover:text-ui-heading-blue"
-          @click="store.trialPreviewPath = null"
-        >
+        <button class="text-ui-muted-blue hover:text-ui-heading-blue" @click="store.trialPreviewPath = null">
           <span class="material-symbols-outlined">close</span>
         </button>
       </div>
@@ -166,7 +190,84 @@ async function handleTrialGenerate() {
       </button>
     </div>
 
+    <!-- 配置模板管理 -->
+    <TemplatePanel />
+
     <!-- 预览档案馆 -->
     <OutputGallery />
+
+    <!-- ═══ 费用预估弹窗 ═══ -->
+    <AppDialog :open="showCostDialog" title="费用预估" @close="showCostDialog = false">
+      <!-- 加载中 -->
+      <div v-if="costLoading" class="flex items-center justify-center py-8">
+        <span class="material-symbols-outlined text-2xl text-brand-gold animate-spin">progress_activity</span>
+      </div>
+
+      <template v-else>
+        <!-- 有预估数据 -->
+        <div v-if="costEstimate" class="space-y-4 mb-6">
+          <div class="bg-ui-sidebar-bg rounded-xl p-4 space-y-3">
+            <div class="flex justify-between text-sm">
+              <span class="text-ui-muted-blue">选中提示词组</span>
+              <span class="font-bold text-ui-deep-blue">{{ store.selectedGroupIds.length }} 组</span>
+            </div>
+            <div class="flex justify-between text-sm">
+              <span class="text-ui-muted-blue">循环次数</span>
+              <span class="font-bold text-ui-deep-blue">{{ store.runCount }} 次</span>
+            </div>
+            <div class="flex justify-between text-sm">
+              <span class="text-ui-muted-blue">预计生成图片</span>
+              <span class="font-bold text-ui-deep-blue">{{ store.selectedGroupIds.length * store.runCount }} 张</span>
+            </div>
+            <div class="border-t border-ui-border pt-3 flex justify-between text-sm">
+              <span class="text-ui-muted-blue">预估消耗</span>
+              <span class="font-black text-ui-heading-blue">{{ costEstimate.estimatedCredits }} 积分</span>
+            </div>
+          </div>
+
+          <div class="flex justify-between items-center text-sm">
+            <span class="text-ui-muted-blue">当前余额</span>
+            <span
+              class="font-black text-lg"
+              :class="costEstimate.sufficient ? 'text-green-600' : 'text-red-500'"
+            >
+              {{ costEstimate.currentBalance }} 积分
+            </span>
+          </div>
+
+          <div
+            v-if="!costEstimate.sufficient"
+            class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm flex items-center gap-2"
+          >
+            <span class="material-symbols-outlined text-lg">warning</span>
+            余额不足，请充值后重试
+          </div>
+        </div>
+
+        <!-- 无法获取预估（密钥未配等） -->
+        <div v-else class="mb-6">
+          <div class="bg-amber-50 border border-amber-200 text-amber-700 px-4 py-3 rounded-xl text-sm flex items-center gap-2">
+            <span class="material-symbols-outlined text-lg">info</span>
+            无法查询余额，任务仍可创建
+          </div>
+          <p class="text-xs text-ui-muted-blue mt-3">
+            将生成 {{ store.selectedGroupIds.length * store.runCount }} 张图片（{{ store.selectedGroupIds.length }} 组 × {{ store.runCount }} 次循环）
+          </p>
+        </div>
+
+        <!-- 按钮组 -->
+        <div class="flex gap-3">
+          <button class="flex-1 ghost-button" @click="showCostDialog = false">取消</button>
+          <button
+            class="flex-1 yellow-button"
+            :disabled="(costEstimate && !costEstimate.sufficient) || creating"
+            @click="confirmCreateTask"
+          >
+            <span v-if="creating" class="material-symbols-outlined text-lg animate-spin">progress_activity</span>
+            {{ creating ? '创建中...' : '确认创建' }}
+          </button>
+        </div>
+      </template>
+    </AppDialog>
   </div>
 </template>

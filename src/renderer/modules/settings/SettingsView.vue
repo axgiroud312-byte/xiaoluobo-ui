@@ -2,6 +2,9 @@
 import { ref, onMounted } from 'vue'
 import type { AppSettings } from '@shared/types/settings.types'
 import { IMAGE_MODEL_CHAIN, TEXT_MODEL_CHAIN, VISION_MODEL_CHAIN, ASPECT_RATIOS, IMAGE_SIZES } from '@shared/constants/models'
+import { useUiStore } from '@renderer/stores/ui.store'
+
+const ui = useUiStore()
 
 // 表单状态
 const settings = ref<AppSettings | null>(null)
@@ -22,7 +25,7 @@ onMounted(async () => {
   try {
     settings.value = await window.api.settings.getAll()
   } catch (e) {
-    console.error('加载设置失败', e)
+    ui.error('加载设置失败')
   } finally {
     loading.value = false
   }
@@ -33,10 +36,9 @@ async function saveSetting(key: string, value: unknown) {
   saving.value = true
   try {
     await window.api.settings.set(key, value)
-    saveSuccess.value = true
-    setTimeout(() => { saveSuccess.value = false }, 2000)
+    ui.success('设置已保存')
   } catch (e) {
-    console.error('保存失败', e)
+    ui.error('保存失败')
   } finally {
     saving.value = false
   }
