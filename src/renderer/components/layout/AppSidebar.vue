@@ -19,73 +19,74 @@ function isActive(mod: typeof modules[number]): boolean {
 </script>
 
 <template>
-  <aside class="w-sidebar bg-ui-sidebar-bg border-r border-ui-border flex flex-col shrink-0 overflow-hidden">
+  <aside class="w-72 bg-ui-sidebar-bg border-r border-ui-border flex flex-col p-8 shrink-0 overflow-hidden">
     <!-- 菜单标题 -->
-    <div class="px-6 pt-6 pb-4">
-      <p class="text-[10px] text-ui-muted-blue tracking-[0.2em] uppercase font-medium">Essential Protocols</p>
+    <div class="mb-12">
+      <p class="text-[10px] font-black text-ui-muted-blue uppercase tracking-[0.2em] mb-8 px-2">Essential Protocols</p>
+
+      <!-- 模块菜单 -->
+      <nav class="space-y-4">
+        <button
+          v-for="mod in mainModules"
+          :key="mod.id"
+          class="w-full flex items-center gap-4 p-4 rounded-xl text-left text-sm transition-all duration-200"
+          :class="[
+            isActive(mod)
+              ? 'bg-brand-gold/10 text-ui-heading-blue border border-brand-gold/30 font-bold'
+              : 'text-ui-muted-blue hover:text-ui-heading-blue hover:bg-white/50 border border-transparent group'
+          ]"
+          @click="navigateTo(mod)"
+        >
+          <span
+            class="material-symbols-outlined text-xl transition-colors"
+            :class="isActive(mod) ? 'text-brand-gold' : 'group-hover:text-brand-gold'"
+          >
+            {{ mod.icon }}
+          </span>
+          <span>{{ mod.name }}</span>
+
+          <!-- 未启用标记 -->
+          <span
+            v-if="!mod.enabled"
+            class="ml-auto text-[9px] text-ui-muted-blue bg-ui-header-bg px-1.5 py-0.5 rounded font-medium"
+          >
+            即将推出
+          </span>
+        </button>
+      </nav>
     </div>
 
-    <!-- 模块菜单 -->
-    <nav class="flex-1 px-3 space-y-1 overflow-y-auto">
+    <!-- 设置按钮 -->
+    <div v-if="settingsModule" class="mb-4">
       <button
-        v-for="mod in mainModules"
-        :key="mod.id"
-        class="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left transition-all duration-200"
-        :class="[
-          isActive(mod)
-            ? 'bg-white border border-brand-gold shadow-card text-ui-heading-blue font-medium'
-            : 'text-ui-muted-blue hover:bg-white hover:shadow-card border border-transparent'
-        ]"
-        @click="navigateTo(mod)"
-      >
-        <span
-          class="material-symbols-outlined text-xl"
-          :class="isActive(mod) ? 'text-brand-gold' : 'text-ui-muted-blue'"
-        >
-          {{ mod.icon }}
-        </span>
-        <span class="text-sm">{{ mod.name }}</span>
-
-        <!-- 未启用标记 -->
-        <span
-          v-if="!mod.enabled"
-          class="ml-auto text-[10px] text-ui-muted-blue bg-ui-header-bg px-1.5 py-0.5 rounded"
-        >
-          即将推出
-        </span>
-      </button>
-    </nav>
-
-    <!-- 设置按钮（底部独立） -->
-    <div v-if="settingsModule" class="px-3 pb-2">
-      <div class="border-t border-ui-border mb-2"></div>
-      <button
-        class="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left transition-all duration-200"
+        class="w-full flex items-center gap-4 p-4 rounded-xl text-left text-sm transition-all duration-200"
         :class="[
           isActive(settingsModule)
-            ? 'bg-white border border-brand-gold shadow-card text-ui-heading-blue font-medium'
-            : 'text-ui-muted-blue hover:bg-white hover:shadow-card border border-transparent'
+            ? 'bg-brand-gold/10 text-ui-heading-blue border border-brand-gold/30 font-bold'
+            : 'text-ui-muted-blue hover:text-ui-heading-blue hover:bg-white/50 border border-transparent group'
         ]"
         @click="navigateTo(settingsModule)"
       >
         <span
-          class="material-symbols-outlined text-xl"
-          :class="isActive(settingsModule) ? 'text-brand-gold' : 'text-ui-muted-blue'"
+          class="material-symbols-outlined text-xl transition-colors"
+          :class="isActive(settingsModule) ? 'text-brand-gold' : 'group-hover:text-brand-gold'"
         >settings</span>
-        <span class="text-sm">{{ settingsModule.name }}</span>
+        <span>{{ settingsModule.name }}</span>
       </button>
     </div>
 
-    <!-- 底部升级卡片（来自设计稿） -->
-    <div class="p-4 m-3 mb-6 bg-white rounded-xl border border-ui-border">
-      <div class="flex items-center justify-between mb-2">
-        <span class="text-xs font-medium text-ui-heading-blue">Elite Access</span>
+    <!-- 底部升级卡片 -->
+    <div class="mt-auto app-card p-6 bg-white border-brand-gold/20">
+      <div class="flex items-center justify-between mb-4">
+        <span class="font-bold text-[10px] text-ui-heading-blue tracking-widest uppercase">Elite Access</span>
         <span class="text-[10px] text-ui-muted-blue">75%</span>
       </div>
-      <div class="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
-        <div class="h-full bg-brand-gold rounded-full" style="width: 75%"></div>
+      <div class="h-1 bg-ui-sidebar-bg rounded-full w-full mb-6 overflow-hidden">
+        <div class="h-full bg-brand-gold w-3/4 rounded-full"></div>
       </div>
-      <p class="text-[10px] text-ui-muted-blue mt-2">升级以解锁全部功能</p>
+      <button class="w-full bg-transparent border border-brand-gold text-ui-heading-blue text-[10px] font-black py-3 rounded-lg hover:bg-brand-gold transition-all uppercase tracking-widest">
+        Upgrade to Obsidian
+      </button>
     </div>
   </aside>
 </template>

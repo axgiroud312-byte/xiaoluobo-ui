@@ -37,10 +37,10 @@ function onStyleChange(event: Event) {
   <div class="space-y-3">
     <!-- 产品类目下拉 -->
     <div>
-      <label class="text-xs text-ui-muted-blue block mb-1.5">产品类目</label>
+      <label class="form-label">Category / 产品类目</label>
       <select
         :value="modelValue.category"
-        class="w-full bg-white border border-ui-border rounded-lg px-3 py-2 text-sm focus:border-brand-gold focus:ring-1 focus:ring-brand-gold outline-none"
+        class="w-full bg-white border border-ui-border rounded-lg px-4 py-3 text-sm focus:ring-1 focus:ring-brand-gold focus:border-brand-gold outline-none"
         @change="onCategoryChange"
       >
         <option value="">请选择产品类目</option>
@@ -56,11 +56,11 @@ function onStyleChange(event: Event) {
 
     <!-- 设计风格下拉（依赖类目） -->
     <div>
-      <label class="text-xs text-ui-muted-blue block mb-1.5">设计风格</label>
+      <label class="form-label">Style / 设计风格</label>
       <select
         :value="modelValue.style ?? ''"
         :disabled="!modelValue.category"
-        class="w-full bg-white border border-ui-border rounded-lg px-3 py-2 text-sm focus:border-brand-gold focus:ring-1 focus:ring-brand-gold outline-none disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
+        class="w-full bg-white border border-ui-border rounded-lg px-4 py-3 text-sm focus:ring-1 focus:ring-brand-gold focus:border-brand-gold outline-none disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
         @change="onStyleChange"
       >
         <option value="">{{ modelValue.category ? '请选择设计风格' : '请先选择类目' }}</option>

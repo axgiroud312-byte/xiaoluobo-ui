@@ -14,7 +14,7 @@ export const modules: ModuleDefinition[] = [
   {
     id: 'batch-image',
     name: '自动化流程',
-    icon: 'auto_awesome',
+    icon: 'token',
     route: '/batch-image',
     enabled: true,
     order: 1,
@@ -23,7 +23,7 @@ export const modules: ModuleDefinition[] = [
   {
     id: 'auto-collect',
     name: '自动采集',
-    icon: 'cloud_download',
+    icon: 'layers',
     route: '/auto-collect',
     enabled: false,
     order: 2,
@@ -32,7 +32,7 @@ export const modules: ModuleDefinition[] = [
   {
     id: 'auto-list',
     name: '自动上架',
-    icon: 'publish',
+    icon: 'send_and_archive',
     route: '/auto-list',
     enabled: false,
     order: 3,
@@ -41,7 +41,7 @@ export const modules: ModuleDefinition[] = [
   {
     id: 'material-assets',
     name: '素材资产',
-    icon: 'perm_media',
+    icon: 'auto_stories',
     route: '/material-assets',
     enabled: false,
     order: 4,
@@ -50,7 +50,7 @@ export const modules: ModuleDefinition[] = [
   {
     id: 'operation-history',
     name: '操作历史',
-    icon: 'history',
+    icon: 'manage_history',
     route: '/operation-history',
     enabled: false,
     order: 5,

@@ -13,7 +13,7 @@ import AppSidebar from './AppSidebar.vue'
       <AppSidebar />
 
       <!-- 主内容区 -->
-      <main class="flex-1 overflow-y-auto bg-white p-8">
+      <main class="flex-1 overflow-y-auto bg-white px-12 py-10">
         <router-view />
       </main>
     </div>

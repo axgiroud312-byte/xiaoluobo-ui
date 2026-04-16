@@ -2,29 +2,72 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 自定义滚动条（品牌金黄风格，来自设计稿） */
+@layer base {
+  body {
+    font-family: 'Noto Sans SC', sans-serif;
+    color: #0F172A;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, .serif-heading {
+    font-family: 'Noto Serif SC', serif;
+    letter-spacing: -0.02em;
+  }
+}
+
+@layer components {
+  /* 通用卡片 */
+  .app-card {
+    @apply bg-white border border-ui-border rounded-xl shadow-sm transition-all duration-300;
+  }
+  .app-card:hover {
+    @apply border-brand-gold shadow-card-hover;
+  }
+
+  /* 品牌黄色按钮 */
+  .yellow-button {
+    @apply rounded-lg bg-brand-gold text-ui-deep-blue px-6 py-3 font-bold transition-all
+           hover:bg-brand-gold-hover active:scale-95 flex items-center justify-center gap-2
+           shadow-sm shadow-brand-gold/20;
+  }
+
+  /* 幽灵按钮 */
+  .ghost-button {
+    @apply rounded-lg border border-ui-border bg-white px-4 py-2 font-medium text-ui-deep-blue
+           transition-all hover:border-brand-gold hover:bg-ui-sidebar-bg active:scale-95
+           flex items-center justify-center gap-2;
+  }
+
+  /* 表单标签（设计稿统一风格） */
+  .form-label {
+    @apply font-black text-[10px] text-ui-muted-blue uppercase tracking-[0.2em] mb-3 block;
+  }
+
+  /* 定制滚动条 */
+  .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+  .custom-scrollbar::-webkit-scrollbar-track { background: #F1F5F9; }
+  .custom-scrollbar::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 10px; }
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #FFD700; }
+}
+
+/* 全局滚动条 */
 ::-webkit-scrollbar {
   width: 6px;
 }
-
 ::-webkit-scrollbar-track {
   background: transparent;
 }
-
 ::-webkit-scrollbar-thumb {
-  background: #FFD700;
+  background: #CBD5E1;
   border-radius: 3px;
 }
-
 ::-webkit-scrollbar-thumb:hover {
-  background: #E6C200;
+  background: #FFD700;
 }
 
 /* macOS 拖拽区域 */
 .drag-region {
   -webkit-app-region: drag;
 }
-
 .no-drag {
   -webkit-app-region: no-drag;
 }

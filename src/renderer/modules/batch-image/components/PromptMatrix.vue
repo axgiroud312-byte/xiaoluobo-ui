@@ -10,93 +10,98 @@ function isSelected(slideNumber: number): boolean {
 </script>
 
 <template>
-  <div class="bg-white border border-ui-border rounded-xl p-5">
-    <div class="flex items-center justify-between mb-4">
-      <h2 class="font-serif font-bold text-lg text-ui-heading-blue flex items-center gap-2">
-        <span class="material-symbols-outlined text-brand-gold">grid_view</span>
-        提示词战略矩阵
-      </h2>
-      <button
-        v-if="store.hasPromptGroups"
-        class="text-xs text-ui-muted-blue hover:text-brand-gold transition-colors"
-        @click="store.selectAllGroups"
-      >
-        {{ store.selectedGroupIds.length === store.promptGroups.length ? '取消全选' : '全选' }}
-      </button>
+  <div class="app-card p-8 flex flex-col">
+    <!-- 卡片标题 -->
+    <div class="flex items-center justify-between mb-8 border-b border-ui-border pb-6">
+      <div class="flex items-center gap-4">
+        <div class="w-12 h-12 bg-brand-gold/10 text-brand-gold rounded-lg flex items-center justify-center border border-brand-gold/30">
+          <span class="material-symbols-outlined text-2xl">psychology_alt</span>
+        </div>
+        <h3 class="text-xl font-black text-ui-heading-blue">提示词战略矩阵</h3>
+      </div>
+      <div v-if="store.hasPromptGroups" class="flex gap-6">
+        <button
+          class="text-[10px] font-black text-ui-heading-blue hover:text-brand-gold transition-all uppercase tracking-widest"
+          @click="store.selectAllGroups"
+        >
+          {{ store.selectedGroupIds.length === store.promptGroups.length ? 'Deselect All' : 'Select All' }}
+        </button>
+        <button
+          class="text-[10px] font-black text-ui-muted-blue hover:text-ui-deep-blue transition-all uppercase tracking-widest"
+          @click="store.resetForm"
+        >
+          Reset Core
+        </button>
+      </div>
     </div>
 
     <!-- 已生成提示词：显示10组卡片 -->
-    <div v-if="store.hasPromptGroups" class="grid grid-cols-2 gap-3">
+    <div v-if="store.hasPromptGroups" class="grid grid-cols-1 md:grid-cols-2 gap-5 max-h-[520px] overflow-y-auto pr-3 custom-scrollbar">
       <button
         v-for="group in store.promptGroups"
         :key="group.slideNumber"
-        class="p-3 rounded-xl border-2 text-left transition-all duration-200"
+        class="p-5 rounded-xl text-left transition-all duration-200 flex items-start gap-4"
         :class="[
           isSelected(group.slideNumber)
-            ? 'border-brand-gold bg-brand-gold-light shadow-card'
-            : 'border-ui-border hover:border-brand-gold hover:shadow-card'
+            ? 'border-2 border-brand-gold bg-brand-gold/5 shadow-sm'
+            : 'border border-ui-border bg-white hover:border-brand-gold/50 group cursor-pointer'
         ]"
         @click="store.toggleGroupSelection(group.slideNumber)"
       >
-        <div class="flex items-start justify-between">
-          <div class="flex-1 min-w-0">
-            <p class="text-[10px] text-ui-muted-blue uppercase tracking-wider">
-              矩阵 {{ String(group.slideNumber).padStart(2, '0') }}
-            </p>
-            <p class="text-sm font-medium text-ui-heading-blue mt-0.5 truncate">
-              {{ group.pageAttribute }}
-            </p>
-            <p class="text-xs text-ui-muted-blue mt-1 line-clamp-2">
-              {{ group.mainTitle }}
-            </p>
-          </div>
-          <div
-            class="w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 ml-2 mt-0.5"
-            :class="[
-              isSelected(group.slideNumber)
-                ? 'border-brand-gold bg-brand-gold'
-                : 'border-ui-border'
-            ]"
+        <!-- 选中/未选中标记 -->
+        <div
+          class="w-8 h-8 rounded flex items-center justify-center shrink-0"
+          :class="[
+            isSelected(group.slideNumber)
+              ? 'bg-brand-gold text-ui-deep-blue shadow-sm'
+              : 'border-2 border-ui-border bg-ui-sidebar-bg group-hover:border-brand-gold transition-all'
+          ]"
+        >
+          <span v-if="isSelected(group.slideNumber)" class="material-symbols-outlined text-lg font-black">done_all</span>
+        </div>
+
+        <div class="flex-1 min-w-0">
+          <h4
+            class="font-black text-sm mb-1.5"
+            :class="isSelected(group.slideNumber) ? 'text-ui-heading-blue' : 'text-ui-deep-blue group-hover:text-ui-heading-blue'"
           >
-            <span
-              v-if="isSelected(group.slideNumber)"
-              class="material-symbols-outlined text-white text-sm"
-            >
-              check
-            </span>
-          </div>
+            Matrix {{ String(group.slideNumber).padStart(2, '0') }}: {{ group.pageAttribute }}
+          </h4>
+          <p class="text-xs text-ui-muted-blue leading-relaxed line-clamp-2">
+            {{ group.mainTitle }} · {{ group.designStyle }}
+          </p>
         </div>
       </button>
     </div>
 
     <!-- 未生成提示词：显示默认10组属性 -->
-    <div v-else class="grid grid-cols-2 gap-3">
+    <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-5 max-h-[520px] overflow-y-auto pr-3 custom-scrollbar">
       <div
         v-for="attr in PAGE_ATTRIBUTES"
         :key="attr.slideNumber"
-        class="p-3 rounded-xl border border-ui-border bg-ui-hover-bg"
+        class="p-5 rounded-xl border border-ui-border bg-white hover:border-brand-gold/50 transition-all flex items-start gap-4 group cursor-default"
       >
-        <p class="text-[10px] text-ui-muted-blue uppercase tracking-wider">
-          矩阵 {{ String(attr.slideNumber).padStart(2, '0') }}
-        </p>
-        <p class="text-sm font-medium text-ui-heading-blue mt-0.5">
-          {{ attr.name }}
-        </p>
-        <p class="text-xs text-ui-border mt-1">{{ attr.nameEn }}</p>
+        <div class="w-8 h-8 border-2 border-ui-border rounded bg-ui-sidebar-bg group-hover:border-brand-gold transition-all shrink-0"></div>
+        <div>
+          <h4 class="font-bold text-sm text-ui-deep-blue mb-1.5 group-hover:text-ui-heading-blue">
+            Matrix {{ String(attr.slideNumber).padStart(2, '0') }}: {{ attr.nameEn }}
+          </h4>
+          <p class="text-xs text-ui-muted-blue leading-relaxed">{{ attr.name }}</p>
+        </div>
       </div>
     </div>
 
     <!-- 加载中状态 -->
     <div
       v-if="store.promptGenerating"
-      class="flex items-center justify-center py-12"
+      class="flex items-center justify-center py-16"
     >
       <div class="flex items-center gap-3 text-ui-muted-blue">
         <svg class="animate-spin w-5 h-5 text-brand-gold" fill="none" viewBox="0 0 24 24">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
         </svg>
-        <span class="text-sm">正在生成提示词...</span>
+        <span class="text-sm font-bold">正在生成提示词...</span>
       </div>
     </div>
   </div>
