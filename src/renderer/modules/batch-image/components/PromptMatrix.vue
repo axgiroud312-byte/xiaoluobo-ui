@@ -19,12 +19,12 @@ function isSelected(slideNumber: number): boolean {
         </div>
         <h3 class="text-xl font-black text-ui-heading-blue">提示词战略矩阵</h3>
       </div>
-      <div v-if="store.hasPromptGroups" class="flex gap-6">
+      <div class="flex gap-6">
         <button
           class="text-[10px] font-black text-ui-heading-blue hover:text-brand-gold transition-all uppercase tracking-widest"
           @click="store.selectAllGroups"
         >
-          {{ store.selectedGroupIds.length === store.promptGroups.length ? 'Deselect All' : 'Select All' }}
+          {{ store.selectedGroupIds.length === (store.hasPromptGroups ? store.promptGroups.length : 10) ? 'Deselect All' : 'Select All' }}
         </button>
         <button
           class="text-[10px] font-black text-ui-muted-blue hover:text-ui-deep-blue transition-all uppercase tracking-widest"
@@ -74,21 +74,39 @@ function isSelected(slideNumber: number): boolean {
       </button>
     </div>
 
-    <!-- 未生成提示词：显示默认10组属性 -->
+    <!-- 未生成提示词：可预选的10组页面属性 -->
     <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-5 max-h-[520px] overflow-y-auto pr-3 custom-scrollbar">
-      <div
+      <button
         v-for="attr in PAGE_ATTRIBUTES"
         :key="attr.slideNumber"
-        class="p-5 rounded-xl border border-ui-border bg-white hover:border-brand-gold/50 transition-all flex items-start gap-4 group cursor-default"
+        class="p-5 rounded-xl text-left transition-all duration-200 flex items-start gap-4 cursor-pointer"
+        :class="[
+          isSelected(attr.slideNumber)
+            ? 'border-2 border-brand-gold bg-brand-gold/5 shadow-sm'
+            : 'border border-ui-border bg-white hover:border-brand-gold/50 group'
+        ]"
+        @click="store.toggleGroupSelection(attr.slideNumber)"
       >
-        <div class="w-8 h-8 border-2 border-ui-border rounded bg-ui-sidebar-bg group-hover:border-brand-gold transition-all shrink-0"></div>
+        <div
+          class="w-8 h-8 rounded flex items-center justify-center shrink-0"
+          :class="[
+            isSelected(attr.slideNumber)
+              ? 'bg-brand-gold text-ui-deep-blue shadow-sm'
+              : 'border-2 border-ui-border bg-ui-sidebar-bg group-hover:border-brand-gold transition-all'
+          ]"
+        >
+          <span v-if="isSelected(attr.slideNumber)" class="material-symbols-outlined text-lg font-black">done_all</span>
+        </div>
         <div>
-          <h4 class="font-bold text-sm text-ui-deep-blue mb-1.5 group-hover:text-ui-heading-blue">
+          <h4
+            class="font-black text-sm mb-1.5"
+            :class="isSelected(attr.slideNumber) ? 'text-ui-heading-blue' : 'text-ui-deep-blue group-hover:text-ui-heading-blue'"
+          >
             Matrix {{ String(attr.slideNumber).padStart(2, '0') }}: {{ attr.nameEn }}
           </h4>
           <p class="text-xs text-ui-muted-blue leading-relaxed">{{ attr.name }}</p>
         </div>
-      </div>
+      </button>
     </div>
 
     <!-- 加载中状态 -->

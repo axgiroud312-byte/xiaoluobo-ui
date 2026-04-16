@@ -129,4 +129,16 @@ export class TaskQueue {
   private persist(): void {
     this.configStore.setTaskQueue(this.tasks)
   }
+
+  // 立即持久化（退出时调用）
+  persistNow(): void {
+    // 将运行中的任务标为暂停，下次启动可恢复
+    for (const task of this.tasks) {
+      if (task.status === 'running') {
+        task.status = 'paused'
+      }
+    }
+    this.persist()
+    this.logger.info('队列已保存')
+  }
 }

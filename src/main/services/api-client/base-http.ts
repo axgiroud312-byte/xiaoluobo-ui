@@ -51,7 +51,20 @@ export class BaseHttp {
     this.authToken = token
   }
 
+  hasAuthToken(): boolean {
+    return this.authToken.length > 0
+  }
+
   async post<T>(path: string, body: unknown): Promise<T> {
+    if (!this.authToken) {
+      throw new ApiError({
+        message: `请先在「系统设置」中配置 ${this.provider === 'grasi' ? 'GRASI' : '阿里云'} API 密钥`,
+        provider: this.provider,
+        endpoint: path,
+        retryable: false
+      })
+    }
+
     const url = `${this.baseUrl}${path}`
     this.logger.debug(`POST ${path}`, { body: typeof body === 'string' ? '(string)' : body })
 

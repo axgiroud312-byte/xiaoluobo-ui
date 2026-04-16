@@ -43,13 +43,12 @@ function createWindow(): void {
 }
 
 // 注册所有 IPC 处理器
-registerAllIpcHandlers()
+const { shutdown } = registerAllIpcHandlers()
 
 app.whenReady().then(() => {
   createWindow()
 
   app.on('activate', () => {
-    // macOS: 点击 dock 图标时重新创建窗口
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow()
     }
@@ -60,6 +59,11 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+// 优雅退出：关闭前停止任务并保存状态
+app.on('before-quit', () => {
+  shutdown()
 })
 
 // 导出 mainWindow 供 IPC handler 使用

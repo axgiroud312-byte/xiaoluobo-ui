@@ -49,6 +49,12 @@
     "directories": {
       "output": "release"
     },
+    "extraResources": [
+      {
+        "from": "resources/templates",
+        "to": "templates"
+      }
+    ],
     "mac": {
       "target": ["dmg"],
       "icon": "resources/icon.icns"

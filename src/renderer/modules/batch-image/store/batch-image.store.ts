@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { PromptGroup, DesignStyleSelection, Language, ImageSize, TitleConfig } from '@shared/types/task.types'
+import { PAGE_ATTRIBUTES } from '@shared/constants/models'
+import { useUiStore } from '@renderer/stores/ui.store'
 
 export const useBatchImageStore = defineStore('batchImage', () => {
   // ── 产品信息 ──
@@ -38,7 +40,8 @@ export const useBatchImageStore = defineStore('batchImage', () => {
 
   // ── 提示词状态 ──
   const promptGroups = ref<PromptGroup[]>([])
-  const selectedGroupIds = ref<number[]>([])
+  // 默认预选全部10组，用户可在生成前取消不需要的
+  const selectedGroupIds = ref<number[]>(PAGE_ATTRIBUTES.map(a => a.slideNumber))
   const promptGenerating = ref(false)
 
   // ── 预览 ──
@@ -75,6 +78,7 @@ export const useBatchImageStore = defineStore('batchImage', () => {
 
   // 生成提示词
   async function generatePrompts() {
+    const ui = useUiStore()
     promptGenerating.value = true
     try {
       await window.api.prompt.generate({
@@ -86,6 +90,9 @@ export const useBatchImageStore = defineStore('batchImage', () => {
         textModel: textModel.value,
         visionModel: visionModel.value
       })
+    } catch (err) {
+      const msg = (err as Error).message || '提示词生成失败'
+      ui.error(msg)
     } finally {
       promptGenerating.value = false
     }
@@ -101,12 +108,15 @@ export const useBatchImageStore = defineStore('batchImage', () => {
     }
   }
 
-  // 全选/取消全选
+  // 全选/取消全选（兼容预选和已生成两种状态）
   function selectAllGroups() {
-    if (selectedGroupIds.value.length === promptGroups.value.length) {
+    const allIds = hasPromptGroups.value
+      ? promptGroups.value.map(g => g.slideNumber)
+      : PAGE_ATTRIBUTES.map(a => a.slideNumber)
+    if (selectedGroupIds.value.length === allIds.length) {
       selectedGroupIds.value = []
     } else {
-      selectedGroupIds.value = promptGroups.value.map(g => g.slideNumber)
+      selectedGroupIds.value = [...allIds]
     }
   }
 
@@ -118,7 +128,8 @@ export const useBatchImageStore = defineStore('batchImage', () => {
     productName.value = ''
     productParams.value = ''
     promptGroups.value = []
-    selectedGroupIds.value = []
+    // 恢复全部预选
+    selectedGroupIds.value = PAGE_ATTRIBUTES.map(a => a.slideNumber)
     generatedImages.value = []
     trialPreviewPath.value = null
   }
@@ -126,8 +137,11 @@ export const useBatchImageStore = defineStore('batchImage', () => {
   // 订阅提示词组就绪事件
   window.api.prompt.onGroupsReady((groups) => {
     promptGroups.value = groups
-    // 默认全选
-    selectedGroupIds.value = groups.map(g => g.slideNumber)
+    // 只保留用户预选过的组（交集），未预选的自动排除
+    const preSelected = new Set(selectedGroupIds.value)
+    selectedGroupIds.value = groups
+      .map(g => g.slideNumber)
+      .filter(id => preSelected.has(id))
   })
 
   return {

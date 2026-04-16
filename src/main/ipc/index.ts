@@ -32,8 +32,8 @@ taskExecutor.onComplete((result) => sendToRenderer(IPC.TASK_COMPLETE, result))
 taskExecutor.onError((error) => sendToRenderer(IPC.TASK_ERROR, error))
 taskExecutor.getRetryManager().onModelSwitched((info) => sendToRenderer(IPC.TASK_MODEL_SWITCHED, info))
 
-// 统一注册所有 IPC handler
-export function registerAllIpcHandlers(): void {
+// 统一注册所有 IPC handler，返回清理函数用于优雅退出
+export function registerAllIpcHandlers(): { shutdown: () => void } {
   registerFileHandlers()
   registerSettingsHandlers()
   registerTaskHandlers()
@@ -41,6 +41,15 @@ export function registerAllIpcHandlers(): void {
   registerTemplateHandlers()
   registerApiHandlers()
   logger.info('所有 IPC handler 已注册')
+
+  return {
+    // 优雅关闭：取消执行中的任务，保存检查点
+    shutdown() {
+      logger.info('应用即将退出，正在停止任务...')
+      taskExecutor.cancel()
+      taskQueue.persistNow()
+    }
+  }
 }
 
 // ── 文件操作 ──
@@ -114,7 +123,13 @@ function registerTaskHandlers(): void {
   ipcMain.handle(IPC.TASK_RUN_ALL, async () => {
     // 异步执行，不阻塞 IPC 响应
     taskExecutor.runAll().catch(err => {
-      logger.error('执行器异常', err)
+      logger.error('执行器异常', err as Error)
+      sendToRenderer(IPC.TASK_ERROR, {
+        taskId: '',
+        phase: 'execution',
+        message: (err as Error).message || '任务执行异常',
+        retryable: false
+      })
     })
   })
 
@@ -158,56 +173,75 @@ function registerTaskHandlers(): void {
 
 function registerPromptHandlers(): void {
   ipcMain.handle(IPC.PROMPT_GENERATE, async (_event, params: PromptGenerateParams) => {
-    logger.info('开始生成提示词', { language: params.language })
+    try {
+      logger.info('开始生成提示词', { language: params.language })
 
-    // 加载语言模板
-    const templateMap: Record<string, string> = { en: 'en.txt', ru: 'ru.txt', es: 'es.txt' }
-    const { app } = require('electron')
-    const { join } = require('path')
-    const { readFile: rf } = require('fs/promises')
+      // 加载语言模板
+      const templateMap: Record<string, string> = { en: 'en.txt', ru: 'ru.txt', es: 'es.txt' }
+      const { app } = require('electron')
+      const { join } = require('path')
+      const { readFile: rf } = require('fs/promises')
 
-    let template = ''
-    const fileName = templateMap[params.language] ?? 'en.txt'
-    const paths = [
-      join(app.getAppPath(), 'templates', fileName),
-      join(process.resourcesPath ?? '', 'templates', fileName)
-    ]
-    for (const p of paths) {
-      try { template = await rf(p, 'utf-8'); break } catch { /* next */ }
-    }
-
-    const userMessage = `产品名称：${params.productName}\n设计风格：${params.designStyle}\n产品参数：${params.productParams}`
-
-    let response: { content: string }
-
-    if (params.productImages.length > 0) {
-      // 将图片路径转为 base64
-      const base64Images: string[] = []
-      for (const imgPath of params.productImages) {
-        try {
-          const buf = await rf(imgPath)
-          const ext = imgPath.split('.').pop()?.toLowerCase() ?? 'png'
-          const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
-          base64Images.push(`data:${mime};base64,${buf.toString('base64')}`)
-        } catch { /* skip */ }
+      let template = ''
+      const fileName = templateMap[params.language] ?? 'en.txt'
+      const paths = [
+        join(app.getAppPath(), 'templates', fileName),
+        join(process.resourcesPath ?? '', 'templates', fileName)
+      ]
+      for (const p of paths) {
+        try { template = await rf(p, 'utf-8'); break } catch { /* next */ }
       }
 
-      response = await dashScopeService.visionCompletion({
-        model: params.visionModel,
-        systemMessage: template,
-        userMessage,
-        images: base64Images
-      })
-    } else {
-      response = await dashScopeService.chatCompletion({
-        model: params.textModel,
-        systemMessage: template,
-        userMessage
-      })
-    }
+      if (!template) {
+        throw new Error(`语言模板 ${fileName} 未找到，请检查 templates 目录`)
+      }
 
-    const groups = dashScopeService.parsePromptGroups(response.content)
-    sendToRenderer(IPC.PROMPT_GROUPS_READY, groups)
+      const userMessage = `产品名称：${params.productName}\n设计风格：${params.designStyle}\n产品参数：${params.productParams}`
+
+      let response: { content: string }
+
+      if (params.productImages.length > 0) {
+        const base64Images: string[] = []
+        for (const imgPath of params.productImages) {
+          try {
+            const buf = await rf(imgPath)
+            const ext = imgPath.split('.').pop()?.toLowerCase() ?? 'png'
+            const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
+            base64Images.push(`data:${mime};base64,${buf.toString('base64')}`)
+          } catch { /* skip */ }
+        }
+
+        response = await dashScopeService.visionCompletion({
+          model: params.visionModel,
+          systemMessage: template,
+          userMessage,
+          images: base64Images
+        })
+      } else {
+        response = await dashScopeService.chatCompletion({
+          model: params.textModel,
+          systemMessage: template,
+          userMessage
+        })
+      }
+
+      const groups = dashScopeService.parsePromptGroups(response.content)
+      if (groups.length === 0) {
+        throw new Error('模型未返回有效的提示词，请重试')
+      }
+      sendToRenderer(IPC.PROMPT_GROUPS_READY, groups)
+    } catch (err) {
+      const message = (err as Error).message || '提示词生成失败'
+      logger.error('提示词生成失败', err as Error)
+      // 通过错误事件通知渲染进程
+      sendToRenderer(IPC.TASK_ERROR, {
+        taskId: '',
+        phase: 'prompt-generation',
+        message,
+        retryable: true
+      })
+      throw err
+    }
   })
 }
 

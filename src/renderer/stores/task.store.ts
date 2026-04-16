@@ -1,70 +1,68 @@
 import { defineStore } from 'pinia'
-import { ref, computed, onUnmounted } from 'vue'
-import type { TaskInfo, TaskProgress, TaskResult, TaskError, ModelSwitchInfo, CostEstimate } from '@shared/types/task.types'
+import { ref, computed } from 'vue'
+import type { TaskInfo, TaskProgress, TaskResult, TaskError, CostEstimate } from '@shared/types/task.types'
+import { useUiStore } from './ui.store'
 
 export const useTaskStore = defineStore('task', () => {
-  // 任务列表
   const tasks = ref<TaskInfo[]>([])
-
-  // 当前进度
   const currentProgress = ref<TaskProgress | null>(null)
-
-  // 是否正在执行
   const isRunning = ref(false)
 
-  // 计算属性
   const taskCount = computed(() => tasks.value.length)
   const pendingCount = computed(() => tasks.value.filter(t => t.status === 'pending').length)
   const completedCount = computed(() => tasks.value.filter(t => t.status === 'completed').length)
 
-  // 进度描述
   const progressText = computed(() => {
     if (!currentProgress.value) return ''
     const p = currentProgress.value
     return `正在执行：第 ${p.outerLoop.current} / ${p.outerLoop.total} 组任务`
   })
 
-  // 加载任务列表
   async function loadTasks() {
     tasks.value = await window.api.task.getList()
   }
 
-  // 创建任务
   async function createTask(config: Parameters<typeof window.api.task.create>[0]) {
-    const ids = await window.api.task.create(config)
-    await loadTasks()
-    return ids
+    const ui = useUiStore()
+    try {
+      const ids = await window.api.task.create(config)
+      await loadTasks()
+      ui.success(`任务已创建（${ids.length} 个）`)
+      return ids
+    } catch (err) {
+      ui.error((err as Error).message || '任务创建失败')
+      return []
+    }
   }
 
-  // 删除任务
   async function removeTask(taskId: string) {
     await window.api.task.remove(taskId)
     await loadTasks()
   }
 
-  // 预估费用
   async function estimateCost(): Promise<CostEstimate> {
     return await window.api.task.estimateCost()
   }
 
-  // 运行全部
   async function runAll() {
     isRunning.value = true
     try {
       await window.api.task.runAll()
+    } catch (err) {
+      const ui = useUiStore()
+      ui.error((err as Error).message || '任务启动失败')
     } finally {
       isRunning.value = false
       await loadTasks()
     }
   }
 
-  // 暂停
   async function pause() {
     await window.api.task.pause()
     isRunning.value = false
+    useUiStore().info('任务已暂停')
   }
 
-  // 恢复
   async function resume() {
     isRunning.value = true
     try {
@@ -74,38 +72,45 @@ export const useTaskStore = defineStore('task', () => {
     }
   }
 
-  // 更新进度（由 IPC 事件调用）
   function updateProgress(progress: TaskProgress) {
     currentProgress.value = progress
   }
 
-  // 订阅 IPC 事件
-  const unsubProgress = window.api.task.onProgress(updateProgress)
+  // 订阅 IPC 事件，保存取消函数用于清理
+  const unsubs: Array<() => void> = []
 
-  const unsubComplete = window.api.task.onComplete(async (result: TaskResult) => {
+  unsubs.push(window.api.task.onProgress(updateProgress))
+
+  unsubs.push(window.api.task.onComplete(async (result: TaskResult) => {
     await loadTasks()
     currentProgress.value = null
-  })
+    isRunning.value = false
+    useUiStore().success(`任务完成：生成 ${result.imageCount} 张图片`)
+  }))
 
-  const unsubError = window.api.task.onError((error: TaskError) => {
-    console.error('任务错误:', error.message)
-  })
+  unsubs.push(window.api.task.onError((error: TaskError) => {
+    const ui = useUiStore()
+    ui.error(error.message || '任务执行出错')
+    if (!error.retryable) {
+      isRunning.value = false
+    }
+  }))
+
+  unsubs.push(window.api.task.onModelSwitched((info) => {
+    useUiStore().warning(`模型已切换：${info.fromModel} → ${info.toModel}（${info.reason}）`)
+  }))
+
+  // Store 销毁时清理所有事件监听
+  function $dispose() {
+    unsubs.forEach(fn => fn())
+    unsubs.length = 0
+  }
 
   return {
-    tasks,
-    currentProgress,
-    isRunning,
-    taskCount,
-    pendingCount,
-    completedCount,
-    progressText,
-    loadTasks,
-    createTask,
-    removeTask,
-    estimateCost,
-    runAll,
-    pause,
-    resume,
-    updateProgress
+    tasks, currentProgress, isRunning,
+    taskCount, pendingCount, completedCount, progressText,
+    loadTasks, createTask, removeTask, estimateCost,
+    runAll, pause, resume, updateProgress,
+    $dispose
   }
 })
