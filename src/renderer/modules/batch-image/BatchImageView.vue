@@ -35,27 +35,42 @@ async function handleCreateTask() {
   }
 }
 
-// 确认创建
+// 构建单个任务的公共配置
+function buildTaskConfig(category: string, style: string | null) {
+  return {
+    productImages: store.productImages,
+    productNumber: store.productNumber,
+    productName: store.productName,
+    language: store.language,
+    designStyle: { category, style },
+    productParams: store.productParams,
+    runCount: store.runCount,
+    aspectRatio: store.aspectRatio,
+    imageSize: store.imageSize,
+    randomStyle: store.randomStyle,
+    imageModel: store.imageModel,
+    textModel: store.textModel,
+    visionModel: store.visionModel,
+    titleConfig: store.titleConfig,
+    selectedGroupIds: store.selectedGroupIds
+  }
+}
+
+// 确认创建：为每个选中的类目创建独立任务
 async function confirmCreateTask() {
   creating.value = true
   try {
-    await taskStore.createTask({
-      productImages: store.productImages,
-      productNumber: store.productNumber,
-      productName: store.productName,
-      language: store.language,
-      designStyle: store.designStyle,
-      productParams: store.productParams,
-      runCount: store.runCount,
-      aspectRatio: store.aspectRatio,
-      imageSize: store.imageSize,
-      randomStyle: store.randomStyle,
-      imageModel: store.imageModel,
-      textModel: store.textModel,
-      visionModel: store.visionModel,
-      titleConfig: store.titleConfig,
-      selectedGroupIds: store.selectedGroupIds
-    })
+    // 主类目
+    await taskStore.createTask(buildTaskConfig(
+      store.designStyle.category,
+      store.designStyle.style
+    ))
+
+    // 额外类目（多类目批量）
+    for (const cat of store.extraCategories) {
+      await taskStore.createTask(buildTaskConfig(cat, null))
+    }
+
     showCostDialog.value = false
   } finally {
     creating.value = false
@@ -217,7 +232,7 @@ async function handleTrialGenerate() {
             </div>
             <div class="flex justify-between text-sm">
               <span class="text-ui-muted-blue">预计生成图片</span>
-              <span class="font-bold text-ui-deep-blue">{{ store.selectedGroupIds.length * store.runCount }} 张</span>
+              <span class="font-bold text-ui-deep-blue">{{ store.selectedGroupIds.length * store.runCount * (1 + store.extraCategories.length) }} 张</span>
             </div>
             <div class="border-t border-ui-border pt-3 flex justify-between text-sm">
               <span class="text-ui-muted-blue">预估消耗</span>
@@ -251,7 +266,7 @@ async function handleTrialGenerate() {
             无法查询余额，任务仍可创建
           </div>
           <p class="text-xs text-ui-muted-blue mt-3">
-            将生成 {{ store.selectedGroupIds.length * store.runCount }} 张图片（{{ store.selectedGroupIds.length }} 组 × {{ store.runCount }} 次循环）
+            将生成 {{ store.selectedGroupIds.length * store.runCount * (1 + store.extraCategories.length) }} 张图片（{{ store.selectedGroupIds.length }} 组 × {{ store.runCount }} 次循环）
           </p>
         </div>
 

@@ -5,11 +5,16 @@ import type { DesignStyleSelection } from '@shared/types/task.types'
 
 const props = defineProps<{
   modelValue: DesignStyleSelection
+  extraCategories: string[]
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: DesignStyleSelection]
+  'update:extraCategories': [value: string[]]
 }>()
+
+// 多类目展开
+const showMultiCategory = ref(false)
 
 // 搜索关键词
 const styleSearch = ref('')
@@ -172,8 +177,8 @@ watch(() => props.modelValue.category, () => {
     </div>
 
     <!-- 已选标签 -->
-    <div v-if="modelValue.category && modelValue.style" class="flex items-center gap-2 flex-wrap">
-      <span class="inline-flex items-center gap-1.5 bg-brand-gold/10 text-ui-heading-blue text-xs pl-2.5 pr-1.5 py-1 rounded-full border border-brand-gold/20">
+    <div v-if="modelValue.category" class="flex items-center gap-2 flex-wrap">
+      <span v-if="modelValue.style" class="inline-flex items-center gap-1.5 bg-brand-gold/10 text-ui-heading-blue text-xs pl-2.5 pr-1.5 py-1 rounded-full border border-brand-gold/20">
         <span class="material-symbols-outlined text-sm text-brand-gold">palette</span>
         {{ modelValue.category }} · {{ modelValue.style }}
         <button
@@ -183,6 +188,67 @@ watch(() => props.modelValue.category, () => {
           <span class="material-symbols-outlined text-xs">close</span>
         </button>
       </span>
+      <!-- 额外类目标签 -->
+      <span
+        v-for="cat in extraCategories"
+        :key="cat"
+        class="inline-flex items-center gap-1.5 bg-ui-sidebar-bg text-ui-heading-blue text-xs pl-2.5 pr-1.5 py-1 rounded-full border border-ui-border"
+      >
+        <span class="material-symbols-outlined text-sm text-ui-muted-blue">category</span>
+        {{ cat }}
+        <button
+          class="w-4 h-4 rounded-full hover:bg-red-100 flex items-center justify-center ml-0.5"
+          @click="emit('update:extraCategories', extraCategories.filter(c => c !== cat))"
+        >
+          <span class="material-symbols-outlined text-xs">close</span>
+        </button>
+      </span>
+    </div>
+
+    <!-- 多类目批量按钮 -->
+    <div v-if="modelValue.category">
+      <button
+        type="button"
+        class="text-xs text-ui-muted-blue hover:text-brand-gold transition-colors flex items-center gap-1"
+        @click="showMultiCategory = !showMultiCategory"
+      >
+        <span class="material-symbols-outlined text-sm">{{ showMultiCategory ? 'remove' : 'add' }}</span>
+        {{ showMultiCategory ? '收起' : '批量添加其他类目' }}
+        <span v-if="extraCategories.length > 0" class="bg-brand-gold text-white text-[10px] px-1.5 rounded-full font-bold">
+          +{{ extraCategories.length }}
+        </span>
+      </button>
+
+      <!-- 多类目勾选面板 -->
+      <div v-if="showMultiCategory" class="mt-2 border border-ui-border rounded-xl p-3 bg-ui-sidebar-bg/30 grid grid-cols-2 gap-1.5">
+        <label
+          v-for="cat in DESIGN_CATEGORIES"
+          :key="cat.id"
+          class="flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors"
+          :class="[
+            cat.name === modelValue.category
+              ? 'bg-brand-gold/10 text-ui-heading-blue font-bold cursor-default'
+              : extraCategories.includes(cat.name)
+                ? 'bg-white border border-brand-gold/30 text-ui-heading-blue'
+                : 'hover:bg-white text-ui-muted-blue'
+          ]"
+        >
+          <input
+            v-if="cat.name !== modelValue.category"
+            type="checkbox"
+            :checked="extraCategories.includes(cat.name)"
+            class="w-3.5 h-3.5 rounded border-ui-border text-brand-gold focus:ring-brand-gold"
+            @change="
+              extraCategories.includes(cat.name)
+                ? emit('update:extraCategories', extraCategories.filter(c => c !== cat.name))
+                : emit('update:extraCategories', [...extraCategories, cat.name])
+            "
+          />
+          <span v-else class="material-symbols-outlined text-sm text-brand-gold">check_circle</span>
+          {{ cat.name }}
+          <span v-if="cat.name === modelValue.category" class="text-[10px] text-ui-muted-blue ml-auto">主类目</span>
+        </label>
+      </div>
     </div>
   </div>
 </template>

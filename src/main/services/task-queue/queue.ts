@@ -120,9 +120,14 @@ export class TaskQueue {
     return this.tasks.length
   }
 
-  // 查找任务
+  // 查找任务（内部）
   private findTask(taskId: string): TaskInfo | undefined {
     return this.tasks.find(t => t.id === taskId)
+  }
+
+  // 按 ID 获取任务（外部调用，中断恢复用）
+  getTask(taskId: string): TaskInfo | undefined {
+    return this.findTask(taskId)
   }
 
   // 持久化到磁盘

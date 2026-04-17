@@ -8,6 +8,7 @@ import { ImageDownloader } from '../file-manager/image-downloader'
 import { RetryManager } from '../retry/retry-manager'
 import { ConfigStore } from '../config-store/store'
 import { Logger } from '../logger/logger'
+import { getPlatformPaths } from '../../platform/paths'
 import type {
   TaskInfo, TaskProgress, TaskResult, TaskError,
   PromptGroup, Checkpoint, TrialGenerateParams
@@ -115,18 +116,49 @@ export class TaskExecutor {
     this.logger.info('执行已暂停')
   }
 
-  // 恢复
+  // 恢复：如果有检查点，从断点继续
   async resume(): Promise<void> {
     this.paused = false
+    this.cancelled = false
 
-    // 检查是否有检查点
     const checkpoint = this.configStore.getCheckpoint()
     if (checkpoint) {
-      this.logger.info('从检查点恢复', { taskId: checkpoint.taskId })
-      // 清除检查点，恢复后重新开始该任务（简化实现）
-      this.configStore.setCheckpoint(null)
+      this.logger.info('检测到检查点，从断点恢复', {
+        taskId: checkpoint.taskId,
+        inner: checkpoint.innerIndex,
+        group: checkpoint.groupIndex,
+        seq: checkpoint.imageSequence
+      })
+
+      const task = this.queue.getTask(checkpoint.taskId)
+      if (task) {
+        this.running = true
+        try {
+          await this.executeTask(task, checkpoint.outerIndex, 1, {
+            startInner: checkpoint.innerIndex,
+            startGroup: checkpoint.groupIndex,
+            startSeq: checkpoint.imageSequence,
+            cachedGroups: checkpoint.promptGroups ?? []
+          })
+        } catch (error) {
+          this.queue.fail(task.id, (error as Error).message)
+          this.emitError({
+            taskId: task.id,
+            phase: 'resume',
+            message: (error as Error).message,
+            retryable: false
+          })
+        } finally {
+          this.configStore.setCheckpoint(null)
+          this.running = false
+        }
+      } else {
+        this.logger.warn('检查点对应的任务不存在，清除检查点')
+        this.configStore.setCheckpoint(null)
+      }
     }
 
+    // 继续执行剩余的 pending 任务
     await this.runAll()
   }
 
@@ -165,8 +197,7 @@ export class TaskExecutor {
     }
 
     // 下载到临时目录
-    const { app } = require('electron')
-    const tmpPath = join(app.getPath('temp'), `trial-${Date.now()}.png`)
+    const tmpPath = join(getPlatformPaths().getTempDir(), `trial-${Date.now()}.png`)
     await this.downloader.downloadToFile(result.imageUrls[0], tmpPath)
 
     this.logger.info('试生成完成', { path: tmpPath })
@@ -202,8 +233,21 @@ export class TaskExecutor {
     }
   }
 
+  // 断点恢复参数
+  private resumePoint?: {
+    startInner: number
+    startGroup: number
+    startSeq: number
+    cachedGroups: PromptGroup[]
+  }
+
   // ── 单个任务执行 ──
-  private async executeTask(task: TaskInfo, outerIndex: number, totalTasks: number): Promise<void> {
+  private async executeTask(
+    task: TaskInfo,
+    outerIndex: number,
+    totalTasks: number,
+    resumeFrom?: { startInner: number; startGroup: number; startSeq: number; cachedGroups: PromptGroup[] }
+  ): Promise<void> {
     const config = task.config
     const basePath = this.configStore.getNestedSetting('output.basePath') as string
 
@@ -216,15 +260,21 @@ export class TaskExecutor {
     // 加载语言模板
     const template = await this.loadLanguageTemplate(config.language)
 
-    let selectedGroups: PromptGroup[] = []
+    let selectedGroups: PromptGroup[] = resumeFrom?.cachedGroups ?? []
     let titlePromise: Promise<string[]> | null = null
 
-    // ── 标题生成（并行启动） ──
-    if (config.titleConfig.platform) {
+    // ── 标题生成（并行启动，恢复时跳过） ──
+    if (config.titleConfig.platform && !resumeFrom) {
       titlePromise = this.generateTitles(config)
     }
 
-    for (let inner = 1; inner <= config.runCount; inner++) {
+    const startInner = resumeFrom?.startInner ?? 1
+
+    if (resumeFrom) {
+      this.logger.info(`从断点恢复：内层循环=${startInner}，组=${resumeFrom.startGroup}，序号=${resumeFrom.startSeq}`)
+    }
+
+    for (let inner = startInner; inner <= config.runCount; inner++) {
       if (this.paused || this.cancelled) break
 
       // 创建内层迭代目录
@@ -238,8 +288,9 @@ export class TaskExecutor {
         style = this.pickRandomStyle(config.designStyle.category)
       }
 
-      // 生成提示词（首次或随机风格时）
-      if (inner === 1 || config.randomStyle) {
+      // 生成提示词（首次或随机风格时，但恢复时有缓存则跳过）
+      const needPrompt = (inner === 1 || config.randomStyle) && selectedGroups.length === 0
+      if (needPrompt) {
         const userMessage = `产品名称：${config.productName}\n设计风格：${style}\n产品参数：${config.productParams}`
 
         this.emitProgress({
@@ -286,9 +337,12 @@ export class TaskExecutor {
       }
 
       // ── 生成图片 ──
-      let imageSeq = this.outputWriter.getNextSequence(iterDir)
+      // 恢复时跳过已完成的组，使用保存的序号
+      const isResumeIteration = resumeFrom && inner === startInner
+      let imageSeq = isResumeIteration ? resumeFrom!.startSeq : this.outputWriter.getNextSequence(iterDir)
+      const startGi = isResumeIteration ? resumeFrom!.startGroup : 0
 
-      for (let gi = 0; gi < selectedGroups.length; gi++) {
+      for (let gi = startGi; gi < selectedGroups.length; gi++) {
         if (this.paused || this.cancelled) break
 
         const group = selectedGroups[gi]
@@ -395,7 +449,6 @@ export class TaskExecutor {
 
   // 加载语言模板文件
   private async loadLanguageTemplate(language: string): Promise<string> {
-    const { app } = require('electron')
     const templateMap: Record<string, string> = {
       en: 'en.txt',
       ru: 'ru.txt',
@@ -404,10 +457,12 @@ export class TaskExecutor {
     const fileName = templateMap[language] ?? 'en.txt'
 
     // 开发环境从项目根目录读取，生产环境从 resources 读取
+    const paths = getPlatformPaths()
+    const resources = paths.getResourcesDir()
     const basePaths = [
-      join(app.getAppPath(), 'templates', fileName),
-      join(process.resourcesPath ?? '', 'templates', fileName)
-    ]
+      join(paths.getAppRoot(), 'templates', fileName),
+      resources ? join(resources, 'templates', fileName) : null
+    ].filter(Boolean) as string[]
 
     for (const p of basePaths) {
       try {

@@ -95,7 +95,10 @@ async function selectOutputDir() {
       </div>
 
       <!-- 设计风格二级联动选择器 -->
-      <DesignStyleSelector v-model="store.designStyle" />
+      <DesignStyleSelector
+        v-model="store.designStyle"
+        v-model:extra-categories="store.extraCategories"
+      />
 
       <!-- 详细参数 -->
       <div>
