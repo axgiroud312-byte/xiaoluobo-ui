@@ -32,7 +32,7 @@ export class DashScopeService {
 
     this.http = new BaseHttp({
       baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-      timeout: 60000, // 大模型可能需要更长时间
+      timeout: 180000, // 3 分钟：qwen 生成 10 组 JSON 较长，且视觉模型更慢
       provider: 'dashscope'
     })
 
@@ -44,6 +44,25 @@ export class DashScopeService {
 
   updateApiKey(key: string): void {
     this.http.setAuthToken(key)
+  }
+
+  // 模型连通性探测：发一个最小请求，返回是否可用 + 延迟
+  async pingModel(model: string, isVision = false): Promise<{ ok: boolean; latencyMs: number; error?: string }> {
+    const start = Date.now()
+    try {
+      const messages: ChatMessage[] = isVision
+        ? [{ role: 'user', content: [{ type: 'text', text: 'ping' }] }]
+        : [{ role: 'user', content: 'ping' }]
+      await this.http.post<ChatCompletionResponse>('/chat/completions', {
+        model,
+        messages,
+        max_tokens: 1,
+        enable_thinking: false  // 避免思考模型首 token 超时
+      })
+      return { ok: true, latencyMs: Date.now() - start }
+    } catch (e) {
+      return { ok: false, latencyMs: Date.now() - start, error: (e as Error).message }
+    }
   }
 
   // 纯文本生成（无产品图片时生成提示词 / 生成标题）
@@ -63,7 +82,10 @@ export class DashScopeService {
     const response = await this.http.post<ChatCompletionResponse>('/chat/completions', {
       model: params.model,
       messages,
-      temperature: params.temperature ?? 0.8
+      temperature: params.temperature ?? 0.8,
+      // 禁用千问 3.6 系列的思考模式：思考模型非流式调用首 token 常超 60s，
+      // 阿里云网关会关连接（表现为 SocketError: other side closed）
+      enable_thinking: false
     })
 
     const content = response.choices?.[0]?.message?.content ?? ''
@@ -113,7 +135,8 @@ export class DashScopeService {
     const response = await this.http.post<ChatCompletionResponse>('/chat/completions', {
       model: params.model,
       messages,
-      temperature: params.temperature ?? 0.8
+      temperature: params.temperature ?? 0.8,
+      enable_thinking: false  // 视觉模型同理
     })
 
     const content = response.choices?.[0]?.message?.content ?? ''

@@ -43,6 +43,9 @@ export const IPC = {
   TEMPLATE_DELETE: 'template:delete',
 
   // API 代理
+  TASK_IMAGE_SAVED: 'task:image-saved',
   API_CHECK_BALANCE: 'api:check-balance',
-  API_CHECK_MODEL_STATUS: 'api:check-model-status'
+  API_CHECK_ACCOUNT_BALANCE: 'api:check-account-balance',
+  API_CHECK_MODEL_STATUS: 'api:check-model-status',
+  API_PING_MODELS: 'api:ping-models'
 } as const

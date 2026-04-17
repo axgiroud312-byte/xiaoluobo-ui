@@ -33,7 +33,7 @@ const store = useBatchImageStore()
       >
         <div class="aspect-square rounded-lg mb-3 relative overflow-hidden bg-ui-sidebar-bg border border-ui-border group-hover:border-brand-gold transition-all duration-300">
           <img
-            :src="'file://' + img.path"
+            :src="'safe-file://' + encodeURI(img.path)"
             :alt="img.name"
             class="w-full h-full object-cover transition-all duration-500"
           />

@@ -1,6 +1,10 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, shell, protocol, net } from 'electron'
 import { join } from 'path'
+import { pathToFileURL } from 'url'
 import { is } from '@electron-toolkit/utils'
+// 副作用 import：注入 Electron 实现到 platform/logger 抽象层
+import './platform/electron-paths'
+import './services/logger/electron-log-sink'
 import { registerAllIpcHandlers } from './ipc'
 
 let mainWindow: BrowserWindow | null = null
@@ -45,7 +49,20 @@ function createWindow(): void {
 // 注册所有 IPC 处理器
 const { shutdown } = registerAllIpcHandlers()
 
+// 注册 safe-file:// 协议：渲染进程用它在 <img> 里加载本地生成的图片
+// 默认 webSecurity 会拦 file:// ，所以用自定义协议在主进程代理读取
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'safe-file', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true, stream: true } }
+])
+
 app.whenReady().then(() => {
+  protocol.handle('safe-file', (req) => {
+    const url = new URL(req.url)
+    // pathname 开头带 /，host 可能为空；这里两种拼法都容错
+    const filePath = decodeURIComponent((url.host ? '/' + url.host : '') + url.pathname)
+    return net.fetch(pathToFileURL(filePath).toString())
+  })
+
   createWindow()
 
   app.on('activate', () => {

@@ -46,7 +46,9 @@ const api = {
     onError: (callback: (error: TaskError) => void) =>
       onEvent<TaskError>(IPC.TASK_ERROR, callback),
     onModelSwitched: (callback: (info: ModelSwitchInfo) => void) =>
-      onEvent<ModelSwitchInfo>(IPC.TASK_MODEL_SWITCHED, callback)
+      onEvent<ModelSwitchInfo>(IPC.TASK_MODEL_SWITCHED, callback),
+    onImageSaved: (callback: (info: { taskId: string; path: string; name: string }) => void) =>
+      onEvent<{ taskId: string; path: string; name: string }>(IPC.TASK_IMAGE_SAVED, callback)
   },
 
   prompt: {
@@ -90,8 +92,12 @@ const api = {
   api: {
     checkBalance: (provider: 'grasi' | 'dashscope'): Promise<number> =>
       ipcRenderer.invoke(IPC.API_CHECK_BALANCE, provider),
+    checkAccountBalance: (): Promise<number> =>
+      ipcRenderer.invoke(IPC.API_CHECK_ACCOUNT_BALANCE),
     checkModelStatus: (model: string): Promise<boolean> =>
-      ipcRenderer.invoke(IPC.API_CHECK_MODEL_STATUS, model)
+      ipcRenderer.invoke(IPC.API_CHECK_MODEL_STATUS, model),
+    pingModels: (): Promise<Array<{ model: string; kind: 'text' | 'vision'; ok: boolean; latencyMs: number; error?: string }>> =>
+      ipcRenderer.invoke(IPC.API_PING_MODELS)
   }
 }
 

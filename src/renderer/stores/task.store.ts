@@ -88,16 +88,37 @@ export const useTaskStore = defineStore('task', () => {
     useUiStore().success(`任务完成：生成 ${result.imageCount} 张图片`)
   }))
 
-  unsubs.push(window.api.task.onError((error: TaskError) => {
+  unsubs.push(window.api.task.onError(async (error: TaskError) => {
     const ui = useUiStore()
-    ui.error(error.message || '任务执行出错')
+    // 错误 toast 前带阶段信息，更易排查
+    const phaseText = {
+      'prompt-generation': '提示词生成',
+      'image-generation': '图片生成',
+      'title-generation': '标题生成',
+      'downloading': '图片下载',
+      'saving': '保存文件',
+      'execution': '任务执行',
+      'resume': '断点恢复',
+      'user-selection': '用户选择'
+    }[error.phase] ?? error.phase
+    ui.error(`[${phaseText}] ${error.message || '任务执行出错'}`)
+    // 同步最新任务列表，让失败任务的 error 字段更新到 UI
+    await loadTasks()
     if (!error.retryable) {
       isRunning.value = false
+      currentProgress.value = null
     }
   }))
 
   unsubs.push(window.api.task.onModelSwitched((info) => {
     useUiStore().warning(`模型已切换：${info.fromModel} → ${info.toModel}（${info.reason}）`)
+  }))
+
+  // 每生成一张图片追加到预览档案馆（动态 import 避免循环依赖）
+  unsubs.push(window.api.task.onImageSaved(async (info) => {
+    const { useBatchImageStore } = await import('@renderer/modules/batch-image/store/batch-image.store')
+    const batchStore = useBatchImageStore()
+    batchStore.generatedImages.push({ path: info.path, name: info.name })
   }))
 
   // Store 销毁时清理所有事件监听

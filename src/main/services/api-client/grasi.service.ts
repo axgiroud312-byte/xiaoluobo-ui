@@ -78,6 +78,15 @@ export class GrasiService {
     this.http.setAuthToken(key)
   }
 
+  // 切换节点（设置页面切换国内/海外时调用）
+  updateNode(node: string): void {
+    const baseUrl = node === 'overseas'
+      ? 'https://grsaiapi.com'
+      : 'https://grsai.dakka.com.cn'
+    this.http.setBaseUrl(baseUrl)
+    this.logger.info(`切换节点: ${node} → ${baseUrl}`)
+  }
+
   // 提交 nano-banana 生图任务
   async submitNanoBanana(params: {
     model: string
@@ -98,11 +107,13 @@ export class GrasiService {
     })
 
     if (response.code !== 0) {
+      this.logger.warn(`GRASI 提交拒绝: code=${response.code} msg="${response.msg}" model=${params.model}`)
       throw new ApiError({
         message: `提交失败: ${response.msg}`,
         code: response.code,
         provider: 'grasi',
-        endpoint: '/v1/draw/nano-banana'
+        endpoint: '/v1/draw/nano-banana',
+        retryable: true  // 让 retry-manager 有机会重试/切换模型，而不是静默失败
       })
     }
 
@@ -236,17 +247,37 @@ export class GrasiService {
     }
   }
 
-  // 查询余额
+  // 查询 APIKey 额度（仅当 APIKey 为"限制额度"类型时才有意义，无限制类型恒返回 0）
   async getBalance(): Promise<number> {
-    try {
-      const apiKey = this.configStore.getNestedSetting('apiKeys.grasi') as string
-      const response = await this.http.post<CreditsResponse>('/client/openapi/getAPIKeyCredits', {
-        apiKey
-      })
-      return response.data?.credits ?? 0
-    } catch {
-      this.logger.warn('查询余额失败')
-      return 0
+    const apiKey = this.configStore.getNestedSetting('apiKeys.grasi') as string
+    if (!apiKey) {
+      throw new Error('未配置 GRASI 密钥')
     }
+    const response = await this.http.post<CreditsResponse>('/client/openapi/getAPIKeyCredits', {
+      apiKey
+    })
+    this.logger.info(`APIKey 额度查询响应: code=${response.code}, msg=${response.msg}, credits=${response.data?.credits}`)
+    if (response.code !== 0 && response.code !== undefined) {
+      throw new Error(`GRASI 接口错误: ${response.msg || 'code=' + response.code}`)
+    }
+    return response.data?.credits ?? 0
+  }
+
+  // 查询账户总积分（需要 token，APIKey 若为无限制类型时用这个查真实可用余额）
+  async getAccountCredits(): Promise<number> {
+    const token = this.configStore.getNestedSetting('apiKeys.grasiToken') as string
+    if (!token) {
+      throw new Error('未配置 GRASI token，请在设置页填写')
+    }
+    // getCredits 用 body.token 鉴权，不需要 Bearer；但 BaseHttp.post 强制要求 authToken 存在，
+    // 故借用 apiKey 绕过该检查（服务端会忽略这个无关的 Bearer）
+    const response = await this.http.post<CreditsResponse>('/client/openapi/getCredits', {
+      token
+    })
+    this.logger.info(`账户余额查询响应: code=${response.code}, msg=${response.msg}, credits=${response.data?.credits}`)
+    if (response.code !== 0 && response.code !== undefined) {
+      throw new Error(`GRASI 接口错误: ${response.msg || 'code=' + response.code}`)
+    }
+    return response.data?.credits ?? 0
   }
 }

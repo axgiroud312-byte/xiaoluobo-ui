@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useBatchImageStore } from './store/batch-image.store'
 import { useTaskStore } from '@renderer/stores/task.store'
 import { useUiStore } from '@renderer/stores/ui.store'
+import { MODEL_CREDITS, DEFAULT_CREDITS_PER_IMAGE } from '@shared/constants/models'
 import ProductInfoForm from './components/ProductInfoForm.vue'
 import ModelSelector from './components/ModelSelector.vue'
 import PromptMatrix from './components/PromptMatrix.vue'
@@ -22,13 +23,37 @@ const costLoading = ref(false)
 const creating = ref(false)
 
 // 点击新建任务 → 先弹费用预估
+// 后端 estimateCost 基于队列里已有任务算，"创建前"调用得到 0；
+// 所以这里前端自己算：图片数 × 当前模型单价；余额优先查账户总池（有 token），否则查 APIKey 额度
 async function handleCreateTask() {
   showCostDialog.value = true
   costLoading.value = true
   try {
-    costEstimate.value = await taskStore.estimateCost()
+    const settings = await window.api.settings.getAll()
+    const taskCount = 1 + store.extraCategories.length
+    const imageCount = store.selectedGroupIds.length * store.runCount * taskCount
+    const unitPrice = MODEL_CREDITS[store.imageModel] ?? DEFAULT_CREDITS_PER_IMAGE
+    const estimatedCredits = imageCount * unitPrice
+
+    // 余额：有 token 优先查账户总余额，否则退回 APIKey 额度
+    let balance = 0
+    try {
+      if (settings.apiKeys.grasiToken) {
+        balance = await window.api.api.checkAccountBalance()
+      } else {
+        balance = await window.api.api.checkBalance('grasi')
+      }
+    } catch {
+      balance = 0
+    }
+
+    costEstimate.value = {
+      estimatedCredits,
+      currentBalance: balance,
+      sufficient: balance >= estimatedCredits,
+      breakdown: []
+    }
   } catch {
-    // 余额查询失败也允许创建（可能是 GRASI 密钥未配）
     costEstimate.value = null
   } finally {
     costLoading.value = false
@@ -36,8 +61,9 @@ async function handleCreateTask() {
 }
 
 // 构建单个任务的公共配置
+// JSON 深克隆剥离 Pinia reactive Proxy，否则 Electron IPC structuredClone 会失败
 function buildTaskConfig(category: string, style: string | null) {
-  return {
+  return JSON.parse(JSON.stringify({
     productImages: store.productImages,
     productNumber: store.productNumber,
     productName: store.productName,
@@ -53,7 +79,7 @@ function buildTaskConfig(category: string, style: string | null) {
     visionModel: store.visionModel,
     titleConfig: store.titleConfig,
     selectedGroupIds: store.selectedGroupIds
-  }
+  }))
 }
 
 // 确认创建：为每个选中的类目创建独立任务
@@ -85,13 +111,13 @@ async function handleTrialGenerate() {
   if (!firstGroup) return
 
   try {
-    const path = await window.api.task.trialGenerate({
+    const path = await window.api.task.trialGenerate(JSON.parse(JSON.stringify({
       promptGroup: firstGroup,
       imageModel: store.imageModel,
       aspectRatio: store.aspectRatio,
       imageSize: store.imageSize,
       referenceImages: store.productImages
-    })
+    })))
     store.trialPreviewPath = path
   } catch (err) {
     ui.error((err as Error).message || '试生成失败')
@@ -146,13 +172,14 @@ async function handleTrialGenerate() {
     <!-- 模型选择栏 -->
     <ModelSelector />
 
-    <!-- 主内容：两列布局 -->
+    <!-- 主内容：两列布局。左侧表单较长；右侧矩阵较短，下方补上预览档案馆避免空白 -->
     <div class="grid grid-cols-12 gap-10">
       <div class="col-span-12 xl:col-span-4">
         <ProductInfoForm />
       </div>
-      <div class="col-span-12 xl:col-span-8">
+      <div class="col-span-12 xl:col-span-8 space-y-10">
         <PromptMatrix />
+        <OutputGallery />
       </div>
     </div>
 
@@ -164,7 +191,7 @@ async function handleTrialGenerate() {
           <span class="material-symbols-outlined">close</span>
         </button>
       </div>
-      <img :src="'file://' + store.trialPreviewPath" class="max-h-64 rounded-lg" alt="预览图" />
+      <img :src="'safe-file://' + encodeURI(store.trialPreviewPath)" class="max-h-64 rounded-lg" alt="预览图" />
     </div>
 
     <!-- 操作按钮组 -->
@@ -207,9 +234,6 @@ async function handleTrialGenerate() {
 
     <!-- 配置模板管理 -->
     <TemplatePanel />
-
-    <!-- 预览档案馆 -->
-    <OutputGallery />
 
     <!-- ═══ 费用预估弹窗 ═══ -->
     <AppDialog :open="showCostDialog" title="费用预估" @close="showCostDialog = false">

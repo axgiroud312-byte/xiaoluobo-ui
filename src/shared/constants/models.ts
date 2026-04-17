@@ -10,19 +10,46 @@ export const IMAGE_MODEL_CHAIN = [
   'gpt-image-1.5'
 ] as const
 
-// 文字模型切换链
+// 文字模型切换链（顶部优先级最高；按成本/性能从强到弱）
 export const TEXT_MODEL_CHAIN = [
-  'qwen3.6-plus',
-  'qwen-plus',
-  'qwen-max',
-  'qwen-flash'
+  'qwen3.6-plus',       // 千问 3.6 旗舰（多模态+思考）
+  'qwen3.5-plus',       // 千问 3.5
+  'qwen3-max',          // 千问 3 Max
+  'qwen-plus',          // 经典 Plus
+  'qwen-max',           // 经典 Max
+  'qwen-turbo',
+  'qwen-flash',
+  'qwen3.5-flash'       // 快速低成本
 ] as const
 
-// 视觉模型切换链
+// 视觉模型切换链（多模态模型；qwen3.6-plus / 3.5-plus 也支持图像输入）
 export const VISION_MODEL_CHAIN = [
   'qwen3.6-plus',
-  'qwen-plus'
+  'qwen3.5-plus',
+  'qwen3-vl-flash',     // 千问 3 视觉快速版
+  'qwen-vl-plus',
+  'qwen-vl-max'
 ] as const
+
+// 每个图片模型单次生成的积分消耗（来源：GRASI 后台定价卡片）
+export const MODEL_CREDITS: Record<string, number> = {
+  'sora-image': 400,
+  'gpt-image-1.5': 400,
+  'nano-banana-fast': 440,
+  'nano-banana-2': 1200,
+  'nano-banana-2-cl': 1600,
+  'nano-banana-2-4k-cl': 3000,
+  'nano-banana-pro': 1800,
+  'nano-banana-pro-vt': 1800,
+  'nano-banana-pro-cl': 6000,
+  'nano-banana-pro-vip': 10000,
+  'nano-banana-pro-4k-vip': 16000,
+  'sora-2': 1600,
+  'nano-banana': 440  // 别名，按 fast 估算
+}
+
+// 默认单价（未知模型回退）
+export const DEFAULT_CREDITS_PER_IMAGE = 1200
 
 // 模型→API端点映射（图片模型需要区分 nano-banana 和 gpt-image 接口）
 export const MODEL_ENDPOINT_MAP: Record<string, 'nano-banana' | 'gpt-image'> = {

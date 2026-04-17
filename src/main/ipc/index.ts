@@ -2,7 +2,8 @@ import { ipcMain, dialog, shell, BrowserWindow } from 'electron'
 import { readFile } from 'fs/promises'
 import { extname } from 'path'
 import { IPC } from '@shared/constants/ipc-channels'
-import { configStore } from '../services/config-store/store'
+import { configStore } from '../services/config-store/electron-driver'
+import { getPlatformPaths } from '../platform/paths'
 import { GrasiService } from '../services/api-client/grasi.service'
 import { DashScopeService } from '../services/api-client/dashscope.service'
 import { TaskQueue } from '../services/task-queue/queue'
@@ -30,6 +31,7 @@ function sendToRenderer(channel: string, data: unknown): void {
 taskExecutor.onProgress((progress) => sendToRenderer(IPC.TASK_PROGRESS, progress))
 taskExecutor.onComplete((result) => sendToRenderer(IPC.TASK_COMPLETE, result))
 taskExecutor.onError((error) => sendToRenderer(IPC.TASK_ERROR, error))
+taskExecutor.onImageSaved((info) => sendToRenderer(IPC.TASK_IMAGE_SAVED, info))
 taskExecutor.getRetryManager().onModelSwitched((info) => sendToRenderer(IPC.TASK_MODEL_SWITCHED, info))
 
 // 统一注册所有 IPC handler，返回清理函数用于优雅退出
@@ -101,6 +103,8 @@ function registerSettingsHandlers(): void {
     // 密钥更新后同步到 API 客户端
     if (key === 'apiKeys.grasi') grasiService.updateApiKey(value as string)
     if (key === 'apiKeys.dashscope') dashScopeService.updateApiKey(value as string)
+    // 网络节点切换后同步 baseUrl，避免海外密钥发到国内接口
+    if (key === 'network.grasiNode') grasiService.updateNode(value as string)
   })
 
   ipcMain.handle(IPC.SETTINGS_GET_ALL, async () => {
@@ -178,17 +182,18 @@ function registerPromptHandlers(): void {
 
       // 加载语言模板
       const templateMap: Record<string, string> = { en: 'en.txt', ru: 'ru.txt', es: 'es.txt' }
-      const { app } = require('electron')
       const { join } = require('path')
       const { readFile: rf } = require('fs/promises')
 
       let template = ''
       const fileName = templateMap[params.language] ?? 'en.txt'
-      const paths = [
-        join(app.getAppPath(), 'templates', fileName),
-        join(process.resourcesPath ?? '', 'templates', fileName)
-      ]
-      for (const p of paths) {
+      const platformPaths = getPlatformPaths()
+      const resources = platformPaths.getResourcesDir()
+      const searchPaths = [
+        join(platformPaths.getAppRoot(), 'templates', fileName),
+        resources ? join(resources, 'templates', fileName) : null
+      ].filter(Boolean) as string[]
+      for (const p of searchPaths) {
         try { template = await rf(p, 'utf-8'); break } catch { /* next */ }
       }
 
@@ -275,8 +280,32 @@ function registerApiHandlers(): void {
     return 0
   })
 
+  ipcMain.handle(IPC.API_CHECK_ACCOUNT_BALANCE, async () => {
+    return grasiService.getAccountCredits()
+  })
+
   ipcMain.handle(IPC.API_CHECK_MODEL_STATUS, async (_event, model: string) => {
     // 简化实现：默认可用
     return true
+  })
+
+  // 批量探测所有文字/视觉模型连通性
+  ipcMain.handle(IPC.API_PING_MODELS, async () => {
+    const { TEXT_MODEL_CHAIN, VISION_MODEL_CHAIN } = await import('@shared/constants/models')
+    const results = [] as Array<{ model: string; kind: 'text' | 'vision'; ok: boolean; latencyMs: number; error?: string }>
+    // 并发控制：一次最多 3 个，避免触发阿里云限流
+    const queue: Array<{ model: string; kind: 'text' | 'vision' }> = [
+      ...TEXT_MODEL_CHAIN.map(m => ({ model: m, kind: 'text' as const })),
+      ...VISION_MODEL_CHAIN.map(m => ({ model: m, kind: 'vision' as const }))
+    ]
+    async function worker(): Promise<void> {
+      while (queue.length > 0) {
+        const item = queue.shift()!
+        const r = await dashScopeService.pingModel(item.model, item.kind === 'vision')
+        results.push({ ...item, ...r })
+      }
+    }
+    await Promise.all([worker(), worker(), worker()])
+    return results
   })
 }

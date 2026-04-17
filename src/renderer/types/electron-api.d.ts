@@ -22,6 +22,7 @@ export interface ElectronAPI {
     onComplete(callback: (result: TaskResult) => void): () => void
     onError(callback: (error: TaskError) => void): () => void
     onModelSwitched(callback: (info: ModelSwitchInfo) => void): () => void
+    onImageSaved(callback: (info: { taskId: string; path: string; name: string }) => void): () => void
   }
   prompt: {
     generate(params: PromptGenerateParams): Promise<void>
@@ -46,7 +47,9 @@ export interface ElectronAPI {
   }
   api: {
     checkBalance(provider: 'grasi' | 'dashscope'): Promise<number>
+    checkAccountBalance(): Promise<number>
     checkModelStatus(model: string): Promise<boolean>
+    pingModels(): Promise<Array<{ model: string; kind: 'text' | 'vision'; ok: boolean; latencyMs: number; error?: string }>>
   }
 }
 

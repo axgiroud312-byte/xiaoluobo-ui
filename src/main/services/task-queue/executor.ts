@@ -18,6 +18,7 @@ import { DESIGN_CATEGORIES } from '@shared/constants/design-styles'
 type ProgressCallback = (progress: TaskProgress) => void
 type CompleteCallback = (result: TaskResult) => void
 type ErrorCallback = (error: TaskError) => void
+type ImageSavedCallback = (info: { taskId: string; path: string; name: string }) => void
 
 export class TaskExecutor {
   private queue: TaskQueue
@@ -36,6 +37,7 @@ export class TaskExecutor {
   private progressCallbacks: ProgressCallback[] = []
   private completeCallbacks: CompleteCallback[] = []
   private errorCallbacks: ErrorCallback[] = []
+  private imageSavedCallbacks: ImageSavedCallback[] = []
 
   // 用户选择的提示词组（通过 IPC 从渲染进程传入）
   private pendingGroupSelection: ((ids: number[]) => void) | null = null
@@ -59,6 +61,11 @@ export class TaskExecutor {
   onProgress(cb: ProgressCallback): void { this.progressCallbacks.push(cb) }
   onComplete(cb: CompleteCallback): void { this.completeCallbacks.push(cb) }
   onError(cb: ErrorCallback): void { this.errorCallbacks.push(cb) }
+  onImageSaved(cb: ImageSavedCallback): void { this.imageSavedCallbacks.push(cb) }
+
+  private emitImageSaved(info: { taskId: string; path: string; name: string }): void {
+    for (const cb of this.imageSavedCallbacks) cb(info)
+  }
 
   // 获取 RetryManager，供 IPC 层注册模型切换回调
   getRetryManager(): RetryManager { return this.retryManager }
@@ -207,19 +214,25 @@ export class TaskExecutor {
   // 预估费用
   async estimateCost(): Promise<{ estimatedCredits: number; currentBalance: number; sufficient: boolean; breakdown: any[] }> {
     const tasks = this.queue.getAll().filter(t => t.status === 'pending')
-    const balance = await this.grasi.getBalance()
+    // 有 token 优先查账户总池；否则回退 APIKey 额度（无限制密钥恒为 0）
+    let balance = 0
+    try {
+      balance = await this.grasi.getAccountCredits()
+    } catch {
+      try { balance = await this.grasi.getBalance() } catch { balance = 0 }
+    }
 
-    // 简化估算：每张图消耗约10积分（实际按模型不同有差异）
-    const CREDITS_PER_IMAGE = 10
+    const { MODEL_CREDITS, DEFAULT_CREDITS_PER_IMAGE } = await import('@shared/constants/models')
 
     const breakdown = tasks.map(t => {
       const groupCount = t.config.selectedGroupIds?.length ?? 10
       const imageCount = t.config.runCount * groupCount
+      const unitPrice = MODEL_CREDITS[t.config.imageModel] ?? DEFAULT_CREDITS_PER_IMAGE
       return {
         taskId: t.id,
         productNumber: t.config.productNumber,
         imageCount,
-        credits: imageCount * CREDITS_PER_IMAGE
+        credits: imageCount * unitPrice
       }
     })
 
@@ -266,6 +279,9 @@ export class TaskExecutor {
     // ── 标题生成（并行启动，恢复时跳过） ──
     if (config.titleConfig.platform && !resumeFrom) {
       titlePromise = this.generateTitles(config)
+      // 预挂 handler 防止主流程提前抛错时这个并行 promise 变成 UnhandledPromiseRejection
+      // 真实错误由下方 `await titlePromise` 的 try/catch 处理
+      titlePromise.catch(() => {})
     }
 
     const startInner = resumeFrom?.startInner ?? 1
@@ -375,8 +391,12 @@ export class TaskExecutor {
           )
 
           if (result.status === 'succeeded') {
-            await this.downloader.downloadAll(result.imageUrls, iterDir, imageSeq)
+            const savedPaths = await this.downloader.downloadAll(result.imageUrls, iterDir, imageSeq)
             imageSeq += result.imageUrls.length
+            // 每张图下载完成 emit 一次，UI 端可实时追加到预览档案馆
+            for (const p of savedPaths) {
+              this.emitImageSaved({ taskId: task.id, path: p, name: p.split('/').pop() ?? '' })
+            }
           }
 
           // 保存检查点
@@ -391,6 +411,7 @@ export class TaskExecutor {
           })
 
         } catch (error) {
+          this.logger.warn(`图片生成失败 (gi=${gi + 1}/${selectedGroups.length}): ${(error as Error).message}`)
           this.emitError({
             taskId: task.id,
             phase: 'image-generation',

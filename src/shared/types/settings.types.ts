@@ -4,6 +4,7 @@ export interface AppSettings {
   apiKeys: {
     grasi: string
     dashscope: string
+    grasiToken?: string  // GRASI 账户 token（仅用于查账户总余额，可选）
   }
   network: {
     grasiNode: 'domestic' | 'overseas'
@@ -23,7 +24,8 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   apiKeys: {
     grasi: '',
-    dashscope: ''
+    dashscope: '',
+    grasiToken: ''
   },
   network: {
     grasiNode: 'domestic'

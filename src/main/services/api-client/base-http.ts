@@ -51,6 +51,10 @@ export class BaseHttp {
     this.authToken = token
   }
 
+  setBaseUrl(url: string): void {
+    this.baseUrl = url
+  }
+
   hasAuthToken(): boolean {
     return this.authToken.length > 0
   }
@@ -103,15 +107,22 @@ export class BaseHttp {
     } catch (error) {
       clearTimeout(timeoutId)
 
-      if (error instanceof ApiError) throw error
+      if (error instanceof ApiError) {
+        this.logger.warn(`POST ${path} 失败: HTTP ${error.code}`, { detail: error.detail })
+        throw error
+      }
 
       // 超时或网络错误
       const isAbort = (error as Error).name === 'AbortError'
+      const err = error as Error & { cause?: unknown }
+      this.logger.warn(`POST ${path} 异常: ${err.name} - ${err.message}`, {
+        cause: err.cause ? String(err.cause) : undefined
+      })
       throw new ApiError({
-        message: isAbort ? '请求超时' : `网络错误: ${(error as Error).message}`,
+        message: isAbort ? '请求超时' : `网络错误: ${err.message}`,
         provider: this.provider,
         endpoint: path,
-        detail: (error as Error).message,
+        detail: `${err.name}: ${err.message}${err.cause ? ' / cause=' + String(err.cause) : ''}`,
         retryable: true
       })
     }
