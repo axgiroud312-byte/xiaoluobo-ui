@@ -30,6 +30,7 @@ export interface TaskConfig {
   aspectRatio: string              // 图片比例
   imageSize: ImageSize
   randomStyle: boolean             // 是否随机设计风格
+  randomStyleScope: 'category' | 'all'  // 随机范围：当前类目 or 全部类目
   imageModel: string               // 图片模型
   textModel: string                // 文字模型
   visionModel: string              // 视觉模型
@@ -77,6 +78,7 @@ export interface TaskError {
   message: string
   model?: string
   retryable: boolean
+  continues?: boolean
 }
 
 // 模型切换通知
@@ -118,6 +120,32 @@ export interface TaskTemplate {
   name: string
   createdAt: number
   config: Partial<TaskConfig>
+}
+
+// 自定义提示词模板（用户创建，存入 ConfigStore）
+export interface CustomPromptTemplate {
+  id: string
+  name: string
+  content: string
+  createdAt: number
+  updatedAt: number
+}
+
+// 系统内置提示词模板描述符（元数据，内容按需从文件加载）
+export interface SystemPromptTemplate {
+  id: 'en' | 'ru' | 'es' | 'title'
+  name: string
+  description: string
+}
+
+// UI 统一展示用的模板条目
+export interface PromptTemplateItem {
+  id: string
+  name: string
+  type: 'system' | 'custom'
+  description?: string
+  createdAt?: number
+  updatedAt?: number
 }
 
 // 试生成参数

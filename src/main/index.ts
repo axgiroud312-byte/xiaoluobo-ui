@@ -1,11 +1,15 @@
 import { app, BrowserWindow, shell, protocol, net } from 'electron'
-import { join } from 'path'
+import { join, resolve } from 'path'
 import { pathToFileURL } from 'url'
 import { is } from '@electron-toolkit/utils'
 // 副作用 import：注入 Electron 实现到 platform/logger 抽象层
 import './platform/electron-paths'
 import './services/logger/electron-log-sink'
 import { registerAllIpcHandlers } from './ipc'
+import { configStore } from './services/config-store/electron-driver'
+import { getPlatformPaths } from './platform/paths'
+import { resolveAuthorizedSafeFilePath } from './platform/safe-file'
+import { logger } from './services/logger/logger'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -52,15 +56,24 @@ const { shutdown } = registerAllIpcHandlers()
 // 注册 safe-file:// 协议：渲染进程用它在 <img> 里加载本地生成的图片
 // 默认 webSecurity 会拦 file:// ，所以用自定义协议在主进程代理读取
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'safe-file', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true, stream: true } }
+  { scheme: 'safe-file', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
 ])
 
 app.whenReady().then(() => {
-  protocol.handle('safe-file', (req) => {
+  protocol.handle('safe-file', async (req) => {
     const url = new URL(req.url)
     // pathname 开头带 /，host 可能为空；这里两种拼法都容错
-    const filePath = decodeURIComponent((url.host ? '/' + url.host : '') + url.pathname)
-    return net.fetch(pathToFileURL(filePath).toString())
+    const filePath = resolve(decodeURIComponent((url.host ? '/' + url.host : '') + url.pathname))
+    const allowedDirs = [
+      configStore.getNestedSetting('output.basePath'),
+      getPlatformPaths().getTempDir()
+    ].filter((dir): dir is string => typeof dir === 'string' && dir.trim().length > 0)
+    const authorizedPath = await resolveAuthorizedSafeFilePath(filePath, allowedDirs)
+    if (!authorizedPath) {
+      logger.warn('拒绝读取未授权的 safe-file 路径', { filePath })
+      return new Response('Forbidden', { status: 403 })
+    }
+    return net.fetch(pathToFileURL(authorizedPath).toString())
   })
 
   createWindow()

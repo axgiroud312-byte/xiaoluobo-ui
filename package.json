@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "小萝卜UI - 跨境电商自动化桌面应用",
   "main": "./out/main/index.js",
+  "bin": {
+    "xlb": "./dist/cli/index.cjs"
+  },
   "author": "xiaoluobo",
   "license": "MIT",
   "scripts": {
@@ -17,31 +20,42 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:ui": "vitest --ui"
+    "test:ui": "vitest --ui",
+    "cli": "tsx --tsconfig tsconfig.cli.json src/cli/index.ts",
+    "cli:build": "tsup --config tsup.config.ts",
+    "cli:test": "vitest run test/cli"
   },
   "dependencies": {
-    "electron-store": "^10.0.1",
-    "electron-log": "^5.3.3"
+    "electron-log": "^5.3.3",
+    "electron-store": "^10.0.1"
   },
   "devDependencies": {
     "@electron-toolkit/preload": "^3.0.1",
     "@electron-toolkit/utils": "^4.0.0",
+    "@types/node": "^22.15.3",
+    "@typescript-eslint/eslint-plugin": "^8.58.2",
+    "@typescript-eslint/parser": "^8.58.2",
     "@vitejs/plugin-vue": "^5.2.3",
+    "@vue/test-utils": "^2.4.6",
     "autoprefixer": "^10.4.21",
+    "commander": "^14.0.3",
     "electron": "^35.0.0",
     "electron-builder": "^25.1.8",
     "electron-vite": "^5.0.0",
+    "eslint": "^10.2.0",
+    "eslint-plugin-vue": "^10.8.0",
+    "pinia": "^2.3.1",
     "postcss": "^8.5.3",
+    "prettier": "^3.8.3",
     "tailwindcss": "^3.4.17",
+    "tsup": "^8.5.1",
+    "tsx": "^4.21.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.2",
+    "vitest": "^3.1.2",
     "vue": "^3.5.13",
     "vue-router": "^4.5.1",
-    "pinia": "^2.3.1",
-    "vue-tsc": "^2.2.10",
-    "@types/node": "^22.15.3",
-    "vitest": "^3.1.2",
-    "@vue/test-utils": "^2.4.6"
+    "vue-tsc": "^2.2.10"
   },
   "build": {
     "appId": "com.xiaoluobo.ui",
@@ -56,12 +70,15 @@
       }
     ],
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "icon": "resources/icon.icns"
     },
     "win": {
-      "target": ["nsis"],
-      "icon": "resources/icon.ico"
+      "target": [
+        "nsis"
+      ]
     }
   }
 }

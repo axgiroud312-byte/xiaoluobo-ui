@@ -6,20 +6,28 @@ const store = useBatchImageStore()
 </script>
 
 <template>
-  <section class="app-card p-8 flex flex-wrap lg:flex-nowrap items-end gap-8 bg-ui-sidebar-bg/30">
+  <section class="app-card p-7 flex flex-wrap lg:flex-nowrap items-end gap-7">
     <!-- 图片模型 -->
     <div class="flex-1 min-w-[200px]">
       <label class="form-label">Core Engine / 图像生成核心</label>
       <div class="relative group">
         <select
           v-model="store.imageModel"
-          class="w-full bg-white border border-ui-border rounded-lg px-5 py-4 font-bold text-sm text-ui-deep-blue focus:ring-2 focus:ring-brand-gold/30 focus:border-brand-gold appearance-none cursor-pointer transition-all"
+          class="w-full rounded-lg px-5 py-3.5 font-bold text-sm appearance-none cursor-pointer transition-all focus:outline-none"
+          style="
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.12);
+            color: #E8ECF4;
+          "
         >
-          <option v-for="model in IMAGE_MODEL_CHAIN" :key="model" :value="model">
-            {{ model }}
-          </option>
+          <option
+            v-for="model in IMAGE_MODEL_CHAIN"
+            :key="model"
+            :value="model"
+            style="background:#1C2133; color:#E8ECF4;"
+          >{{ model }}</option>
         </select>
-        <span class="material-symbols-outlined absolute right-4 top-4 text-ui-muted-blue group-hover:text-brand-gold transition-colors pointer-events-none">stat_minus_1</span>
+        <span class="material-symbols-outlined absolute right-4 top-3.5 pointer-events-none transition-colors" style="color:#7A85A0; font-size:18px;">expand_more</span>
       </div>
     </div>
 
@@ -29,13 +37,21 @@ const store = useBatchImageStore()
       <div class="relative group">
         <select
           v-model="store.textModel"
-          class="w-full bg-white border border-ui-border rounded-lg px-5 py-4 font-bold text-sm text-ui-deep-blue focus:ring-2 focus:ring-brand-gold/30 focus:border-brand-gold appearance-none cursor-pointer transition-all"
+          class="w-full rounded-lg px-5 py-3.5 font-bold text-sm appearance-none cursor-pointer transition-all focus:outline-none"
+          style="
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.12);
+            color: #E8ECF4;
+          "
         >
-          <option v-for="model in TEXT_MODEL_CHAIN" :key="model" :value="model">
-            {{ model }}
-          </option>
+          <option
+            v-for="model in TEXT_MODEL_CHAIN"
+            :key="model"
+            :value="model"
+            style="background:#1C2133; color:#E8ECF4;"
+          >{{ model }}</option>
         </select>
-        <span class="material-symbols-outlined absolute right-4 top-4 text-ui-muted-blue group-hover:text-brand-gold transition-colors pointer-events-none">stat_minus_1</span>
+        <span class="material-symbols-outlined absolute right-4 top-3.5 pointer-events-none transition-colors" style="color:#7A85A0; font-size:18px;">expand_more</span>
       </div>
     </div>
 
@@ -45,13 +61,21 @@ const store = useBatchImageStore()
       <div class="relative group">
         <select
           v-model="store.visionModel"
-          class="w-full bg-white border border-ui-border rounded-lg px-5 py-4 font-bold text-sm text-ui-deep-blue focus:ring-2 focus:ring-brand-gold/30 focus:border-brand-gold appearance-none cursor-pointer transition-all"
+          class="w-full rounded-lg px-5 py-3.5 font-bold text-sm appearance-none cursor-pointer transition-all focus:outline-none"
+          style="
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.12);
+            color: #E8ECF4;
+          "
         >
-          <option v-for="model in VISION_MODEL_CHAIN" :key="model" :value="model">
-            {{ model }}
-          </option>
+          <option
+            v-for="model in VISION_MODEL_CHAIN"
+            :key="model"
+            :value="model"
+            style="background:#1C2133; color:#E8ECF4;"
+          >{{ model }}</option>
         </select>
-        <span class="material-symbols-outlined absolute right-4 top-4 text-ui-muted-blue group-hover:text-brand-gold transition-colors pointer-events-none">stat_minus_1</span>
+        <span class="material-symbols-outlined absolute right-4 top-3.5 pointer-events-none transition-colors" style="color:#7A85A0; font-size:18px;">expand_more</span>
       </div>
     </div>
   </section>

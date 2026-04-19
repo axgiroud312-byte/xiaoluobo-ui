@@ -137,10 +137,12 @@ export class TaskQueue {
 
   // 立即持久化（退出时调用）
   persistNow(): void {
-    // 将运行中的任务标为暂停，下次启动可恢复
+    const checkpoint = this.configStore.getCheckpoint()
     for (const task of this.tasks) {
       if (task.status === 'running') {
-        task.status = 'paused'
+        // 有检查点的任务标为 paused（可从断点恢复）；
+        // 无检查点说明还未生成任何图片，重置为 pending（下次从头开始，避免 Bug F）
+        task.status = checkpoint?.taskId === task.id ? 'paused' : 'pending'
       }
     }
     this.persist()

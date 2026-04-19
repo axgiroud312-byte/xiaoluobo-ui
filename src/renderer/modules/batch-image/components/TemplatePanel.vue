@@ -77,9 +77,13 @@ async function loadTemplate(tpl: TaskTemplate) {
 
 // 删除模板
 async function deleteTemplate(tpl: TaskTemplate) {
-  await window.api.template.delete(tpl.id)
-  await loadTemplates()
-  ui.info(`模板「${tpl.name}」已删除`)
+  try {
+    await window.api.template.delete(tpl.id)
+    await loadTemplates()
+    ui.info(`模板「${tpl.name}」已删除`)
+  } catch (err) {
+    ui.error((err as Error).message || '删除失败')
+  }
 }
 
 function formatDate(ts: number): string {
@@ -117,7 +121,8 @@ function formatDate(ts: number): string {
           v-model="saveName"
           type="text"
           placeholder="输入模板名称..."
-          class="flex-1 border border-ui-border rounded-lg px-4 py-2.5 text-sm focus:ring-1 focus:ring-brand-gold focus:border-brand-gold outline-none"
+          class="flex-1 rounded-lg px-4 py-2.5 text-sm outline-none"
+          style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#E8ECF4;"
           @keyup.enter="saveTemplate"
         />
         <button

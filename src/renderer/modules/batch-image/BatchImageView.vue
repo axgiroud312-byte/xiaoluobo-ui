@@ -74,6 +74,7 @@ function buildTaskConfig(category: string, style: string | null) {
     aspectRatio: store.aspectRatio,
     imageSize: store.imageSize,
     randomStyle: store.randomStyle,
+    randomStyleScope: store.randomStyleScope,
     imageModel: store.imageModel,
     textModel: store.textModel,
     visionModel: store.visionModel,
@@ -268,7 +269,7 @@ async function handleTrialGenerate() {
             <span class="text-ui-muted-blue">当前余额</span>
             <span
               class="font-black text-lg"
-              :class="costEstimate.sufficient ? 'text-green-600' : 'text-red-500'"
+              :style="costEstimate.sufficient ? 'color:#86EFAC' : 'color:#FCA5A5'"
             >
               {{ costEstimate.currentBalance }} 积分
             </span>
@@ -276,7 +277,8 @@ async function handleTrialGenerate() {
 
           <div
             v-if="!costEstimate.sufficient"
-            class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm flex items-center gap-2"
+            class="px-4 py-3 rounded-xl text-sm flex items-center gap-2"
+            style="background:rgba(239,68,68,0.10); border:1px solid rgba(239,68,68,0.25); color:#FCA5A5;"
           >
             <span class="material-symbols-outlined text-lg">warning</span>
             余额不足，请充值后重试
@@ -285,7 +287,10 @@ async function handleTrialGenerate() {
 
         <!-- 无法获取预估（密钥未配等） -->
         <div v-else class="mb-6">
-          <div class="bg-amber-50 border border-amber-200 text-amber-700 px-4 py-3 rounded-xl text-sm flex items-center gap-2">
+          <div
+            class="px-4 py-3 rounded-xl text-sm flex items-center gap-2"
+            style="background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.25); color:#FCD34D;"
+          >
             <span class="material-symbols-outlined text-lg">info</span>
             无法查询余额，任务仍可创建
           </div>

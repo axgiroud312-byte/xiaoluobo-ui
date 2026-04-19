@@ -66,7 +66,8 @@ async function selectOutputDir() {
           v-model="store.productNumber"
           type="text"
           placeholder="EXECUTIVE_009_B"
-          class="w-full border border-ui-border bg-white rounded-lg px-4 py-3 text-sm text-ui-heading-blue focus:ring-1 focus:ring-brand-gold focus:border-brand-gold outline-none transition-all placeholder-ui-muted-blue/30"
+          class="w-full rounded-lg px-4 py-3 text-sm outline-none transition-all"
+          style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#F0EDEB;"
         />
       </div>
 
@@ -77,7 +78,8 @@ async function selectOutputDir() {
           v-model="store.productName"
           type="text"
           placeholder="输入产品名称"
-          class="w-full border border-ui-border bg-white rounded-lg px-4 py-3 text-sm text-ui-deep-blue focus:ring-1 focus:ring-brand-gold focus:border-brand-gold outline-none transition-all placeholder-ui-muted-blue/30"
+          class="w-full rounded-lg px-4 py-3 text-sm outline-none transition-all"
+          style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#F0EDEB;"
         />
       </div>
 
@@ -86,7 +88,8 @@ async function selectOutputDir() {
         <label class="form-label">Localization / 目标语种</label>
         <select
           v-model="store.language"
-          class="w-full bg-white border border-ui-border rounded-lg px-4 py-3 text-sm focus:ring-1 focus:ring-brand-gold focus:border-brand-gold outline-none"
+          class="w-full rounded-lg px-4 py-3 text-sm outline-none"
+          style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#E8ECF4;"
         >
           <option v-for="lang in LANGUAGES" :key="lang.id" :value="lang.id">
             {{ lang.name }}
@@ -108,7 +111,8 @@ async function selectOutputDir() {
           rows="3"
           maxlength="500"
           placeholder="产品材质、尺寸、重量、核心卖点等"
-          class="w-full border border-ui-border bg-white rounded-lg px-4 py-3 text-sm resize-none focus:ring-1 focus:ring-brand-gold focus:border-brand-gold outline-none placeholder-ui-muted-blue/30"
+          class="w-full rounded-lg px-4 py-3 text-sm resize-none outline-none"
+          style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#E8ECF4;"
         ></textarea>
         <p class="text-right text-[10px] text-ui-muted-blue mt-0.5">{{ store.productParams.length }} / 500</p>
       </div>
@@ -119,7 +123,8 @@ async function selectOutputDir() {
           <label class="form-label">Ratio / 比例</label>
           <select
             v-model="store.aspectRatio"
-            class="w-full bg-white border border-ui-border rounded-lg px-3 py-3 text-sm focus:ring-1 focus:ring-brand-gold outline-none"
+            class="w-full rounded-lg px-3 py-3 text-sm outline-none"
+            style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#E8ECF4;"
           >
             <option v-for="r in ASPECT_RATIOS" :key="r" :value="r">{{ r }}</option>
           </select>
@@ -128,14 +133,15 @@ async function selectOutputDir() {
           <label class="form-label">Resolution</label>
           <select
             v-model="store.imageSize"
-            class="w-full bg-white border border-ui-border rounded-lg px-3 py-3 text-sm focus:ring-1 focus:ring-brand-gold outline-none"
+            class="w-full rounded-lg px-3 py-3 text-sm outline-none"
+            style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#E8ECF4;"
           >
             <option v-for="s in IMAGE_SIZES" :key="s" :value="s">{{ s }}</option>
           </select>
         </div>
         <div>
           <label class="form-label">Iterations</label>
-          <div class="flex border border-ui-border rounded-lg overflow-hidden bg-white">
+          <div class="flex rounded-lg overflow-hidden" style="border:1px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.05);">
             <button
               class="px-3 hover:bg-ui-sidebar-bg text-ui-muted-blue hover:text-brand-gold transition-colors"
               @click="store.runCount = Math.max(1, store.runCount - 1)"
@@ -154,15 +160,38 @@ async function selectOutputDir() {
       </div>
 
       <!-- 随机风格开关 -->
-      <label class="flex items-center gap-3 cursor-pointer">
-        <input
-          v-model="store.randomStyle"
-          type="checkbox"
-          class="w-4 h-4 rounded border-ui-border text-brand-gold focus:ring-brand-gold"
-        />
-        <span class="text-sm font-medium text-ui-deep-blue">随机设计风格</span>
-        <span class="text-[10px] text-ui-muted-blue">（每次循环使用不同风格）</span>
-      </label>
+      <div class="space-y-2">
+        <label class="flex items-center gap-3 cursor-pointer">
+          <input
+            v-model="store.randomStyle"
+            type="checkbox"
+            class="w-4 h-4 rounded border-ui-border text-brand-gold focus:ring-brand-gold"
+          />
+          <span class="text-sm font-medium text-ui-deep-blue">随机设计风格</span>
+          <span class="text-[10px] text-ui-muted-blue">（每次循环使用不同风格）</span>
+        </label>
+        <!-- 范围选择（仅在开启随机时显示） -->
+        <div v-if="store.randomStyle" class="ml-7 flex items-center gap-4">
+          <label class="flex items-center gap-1.5 text-xs cursor-pointer">
+            <input
+              v-model="store.randomStyleScope"
+              type="radio"
+              value="category"
+              class="text-brand-gold focus:ring-brand-gold"
+            />
+            <span class="text-ui-muted-blue">当前类目随机</span>
+          </label>
+          <label class="flex items-center gap-1.5 text-xs cursor-pointer">
+            <input
+              v-model="store.randomStyleScope"
+              type="radio"
+              value="all"
+              class="text-brand-gold focus:ring-brand-gold"
+            />
+            <span class="text-ui-muted-blue">全部类目随机</span>
+          </label>
+        </div>
+      </div>
 
       <!-- 标题配置折叠面板 -->
       <div class="border border-ui-border rounded-xl overflow-hidden">
@@ -186,7 +215,8 @@ async function selectOutputDir() {
                 v-model="store.titleConfig.platform"
                 type="text"
                 placeholder="如 Amazon"
-                class="w-full border border-ui-border rounded-lg px-3 py-2 text-sm focus:ring-1 focus:ring-brand-gold outline-none"
+                class="w-full rounded-lg px-3 py-2 text-sm outline-none"
+              style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#E8ECF4;"
               />
             </div>
             <div>
@@ -195,7 +225,8 @@ async function selectOutputDir() {
                 v-model="store.titleConfig.region"
                 type="text"
                 placeholder="如 北美"
-                class="w-full border border-ui-border rounded-lg px-3 py-2 text-sm focus:ring-1 focus:ring-brand-gold outline-none"
+                class="w-full rounded-lg px-3 py-2 text-sm outline-none"
+              style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#E8ECF4;"
               />
             </div>
             <div>
@@ -205,7 +236,8 @@ async function selectOutputDir() {
                 type="number"
                 min="1"
                 max="50"
-                class="w-full border border-ui-border rounded-lg px-3 py-2 text-sm focus:ring-1 focus:ring-brand-gold outline-none"
+                class="w-full rounded-lg px-3 py-2 text-sm outline-none"
+              style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#E8ECF4;"
               />
             </div>
             <div>
@@ -215,7 +247,8 @@ async function selectOutputDir() {
                 type="number"
                 min="50"
                 max="500"
-                class="w-full border border-ui-border rounded-lg px-3 py-2 text-sm focus:ring-1 focus:ring-brand-gold outline-none"
+                class="w-full rounded-lg px-3 py-2 text-sm outline-none"
+              style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:#E8ECF4;"
               />
             </div>
           </div>

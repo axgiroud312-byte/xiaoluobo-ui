@@ -1,7 +1,7 @@
 import type {
   TaskConfig, TaskInfo, TaskProgress, TaskResult, TaskError,
   ModelSwitchInfo, CostEstimate, Checkpoint, TrialGenerateParams,
-  PromptGroup, PromptGenerateParams, TaskTemplate
+  PromptGroup, PromptGenerateParams, TaskTemplate, CustomPromptTemplate
 } from '@shared/types/task.types'
 import type { AppSettings } from '@shared/types/settings.types'
 
@@ -23,6 +23,14 @@ export interface ElectronAPI {
     onError(callback: (error: TaskError) => void): () => void
     onModelSwitched(callback: (info: ModelSwitchInfo) => void): () => void
     onImageSaved(callback: (info: { taskId: string; path: string; name: string }) => void): () => void
+    onAllComplete(callback: () => void): () => void
+  }
+  promptTemplate: {
+    read(id: string): Promise<string>
+    write(id: string, content: string): Promise<void>
+    listCustom(): Promise<CustomPromptTemplate[]>
+    saveCustom(id: string | null, name: string, content: string): Promise<CustomPromptTemplate[]>
+    deleteCustom(id: string): Promise<CustomPromptTemplate[]>
   }
   prompt: {
     generate(params: PromptGenerateParams): Promise<void>

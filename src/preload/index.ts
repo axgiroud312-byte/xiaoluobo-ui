@@ -3,7 +3,7 @@ import { IPC } from '@shared/constants/ipc-channels'
 import type {
   TaskConfig, TaskInfo, TaskProgress, TaskResult, TaskError,
   ModelSwitchInfo, CostEstimate, Checkpoint, TrialGenerateParams,
-  PromptGroup, PromptGenerateParams, TaskTemplate
+  PromptGroup, PromptGenerateParams, TaskTemplate, CustomPromptTemplate
 } from '@shared/types/task.types'
 import type { AppSettings } from '@shared/types/settings.types'
 
@@ -48,7 +48,9 @@ const api = {
     onModelSwitched: (callback: (info: ModelSwitchInfo) => void) =>
       onEvent<ModelSwitchInfo>(IPC.TASK_MODEL_SWITCHED, callback),
     onImageSaved: (callback: (info: { taskId: string; path: string; name: string }) => void) =>
-      onEvent<{ taskId: string; path: string; name: string }>(IPC.TASK_IMAGE_SAVED, callback)
+      onEvent<{ taskId: string; path: string; name: string }>(IPC.TASK_IMAGE_SAVED, callback),
+    onAllComplete: (callback: () => void) =>
+      onEvent<unknown>(IPC.TASK_ALL_COMPLETE, callback)
   },
 
   prompt: {
@@ -87,6 +89,21 @@ const api = {
       ipcRenderer.invoke(IPC.TEMPLATE_LOAD, templateId),
     delete: (templateId: string): Promise<void> =>
       ipcRenderer.invoke(IPC.TEMPLATE_DELETE, templateId)
+  },
+
+  promptTemplate: {
+    // 系统内置模板（文件读写，id: 'en'|'ru'|'es'|'title'）
+    read: (id: string): Promise<string> =>
+      ipcRenderer.invoke(IPC.PROMPT_TEMPLATE_READ, id),
+    write: (id: string, content: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.PROMPT_TEMPLATE_WRITE, id, content),
+    // 用户自定义模板（ConfigStore CRUD）
+    listCustom: (): Promise<CustomPromptTemplate[]> =>
+      ipcRenderer.invoke(IPC.PROMPT_TEMPLATE_LIST_CUSTOM),
+    saveCustom: (id: string | null, name: string, content: string): Promise<CustomPromptTemplate[]> =>
+      ipcRenderer.invoke(IPC.PROMPT_TEMPLATE_SAVE_CUSTOM, id, name, content),
+    deleteCustom: (id: string): Promise<CustomPromptTemplate[]> =>
+      ipcRenderer.invoke(IPC.PROMPT_TEMPLATE_DELETE_CUSTOM, id)
   },
 
   api: {

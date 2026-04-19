@@ -82,7 +82,7 @@ export class DashScopeService {
     const response = await this.http.post<ChatCompletionResponse>('/chat/completions', {
       model: params.model,
       messages,
-      temperature: params.temperature ?? 0.8,
+      temperature: params.temperature ?? 0.6,
       // 禁用千问 3.6 系列的思考模式：思考模型非流式调用首 token 常超 60s，
       // 阿里云网关会关连接（表现为 SocketError: other side closed）
       enable_thinking: false
@@ -135,7 +135,7 @@ export class DashScopeService {
     const response = await this.http.post<ChatCompletionResponse>('/chat/completions', {
       model: params.model,
       messages,
-      temperature: params.temperature ?? 0.8,
+      temperature: params.temperature ?? 0.6,
       enable_thinking: false  // 视觉模型同理
     })
 

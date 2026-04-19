@@ -1,87 +1,80 @@
-import Store from 'electron-store'
-import { app } from 'electron'
+// ConfigStore 抽象：通过可替换的 IStoreDriver 对接底层持久化实现
+// 默认不提供 driver；GUI 用 electron-store driver，CLI 用 JSON 文件 driver
+
 import type { AppSettings } from '@shared/types/settings.types'
 import { DEFAULT_SETTINGS } from '@shared/types/settings.types'
-import type { TaskInfo, TaskTemplate, Checkpoint } from '@shared/types/task.types'
+import type { TaskInfo, TaskTemplate, CustomPromptTemplate, Checkpoint } from '@shared/types/task.types'
 
-interface StoreSchema {
-  settings: AppSettings
-  taskQueue: TaskInfo[]
-  templates: TaskTemplate[]
-  checkpoint: Checkpoint | null
+// 底层驱动：支持点号路径读写，如 "settings.apiKeys.grasi"
+export interface IStoreDriver {
+  get(key: string): unknown
+  set(key: string, value: unknown): void
 }
 
-const store = new Store<StoreSchema>({
-  name: 'config',
-  defaults: {
-    settings: {
-      ...DEFAULT_SETTINGS,
-      output: {
-        ...DEFAULT_SETTINGS.output,
-        // 默认保存路径为用户桌面
-        basePath: app?.getPath('desktop') ?? ''
-      }
-    },
-    taskQueue: [],
-    templates: [],
-    checkpoint: null
-  },
-  // API 密钥加密存储
-  encryptionKey: 'xiaoluobo-ui-v1-encryption-key'
-})
-
 export class ConfigStore {
+  constructor(private driver: IStoreDriver) {}
+
   // ── 设置 ──
 
   get<T extends keyof AppSettings>(key: T): AppSettings[T] {
-    return store.get(`settings.${key}`) as AppSettings[T]
+    const val = this.driver.get(`settings.${key}`)
+    return (val ?? DEFAULT_SETTINGS[key]) as AppSettings[T]
   }
 
   set<T extends keyof AppSettings>(key: T, value: AppSettings[T]): void {
-    store.set(`settings.${key}`, value)
+    this.driver.set(`settings.${key}`, value)
   }
 
   getSettings(): AppSettings {
-    return store.get('settings')
+    const val = this.driver.get('settings')
+    return (val ?? DEFAULT_SETTINGS) as AppSettings
   }
 
   getNestedSetting(path: string): unknown {
-    return store.get(`settings.${path}`)
+    return this.driver.get(`settings.${path}`)
   }
 
   setNestedSetting(path: string, value: unknown): void {
-    store.set(`settings.${path}`, value)
+    this.driver.set(`settings.${path}`, value)
   }
 
   // ── 任务队列持久化 ──
 
   getTaskQueue(): TaskInfo[] {
-    return store.get('taskQueue')
+    return (this.driver.get('taskQueue') as TaskInfo[]) ?? []
   }
 
   setTaskQueue(tasks: TaskInfo[]): void {
-    store.set('taskQueue', tasks)
+    this.driver.set('taskQueue', tasks)
   }
 
   // ── 配置模板 ──
 
   getTemplates(): TaskTemplate[] {
-    return store.get('templates')
+    return (this.driver.get('templates') as TaskTemplate[]) ?? []
   }
 
   setTemplates(templates: TaskTemplate[]): void {
-    store.set('templates', templates)
+    this.driver.set('templates', templates)
+  }
+
+  // ── 自定义提示词模板 ──
+
+  getPromptTemplates(): CustomPromptTemplate[] {
+    return (this.driver.get('promptTemplates') as CustomPromptTemplate[]) ?? []
+  }
+
+  setPromptTemplates(templates: CustomPromptTemplate[]): void {
+    this.driver.set('promptTemplates', templates)
   }
 
   // ── 检查点（中断恢复） ──
 
   getCheckpoint(): Checkpoint | null {
-    return store.get('checkpoint')
+    return (this.driver.get('checkpoint') as Checkpoint | null) ?? null
   }
 
   setCheckpoint(checkpoint: Checkpoint | null): void {
-    store.set('checkpoint', checkpoint)
+    this.driver.set('checkpoint', checkpoint)
   }
 }
-
-export const configStore = new ConfigStore()

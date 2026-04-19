@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "composite": false,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "target": "ES2022",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "allowSyntheticDefaultImports": true,
+    "outDir": "./dist/cli",
+    "baseUrl": ".",
+    "paths": {
+      "@shared/*": ["./src/shared/*"],
+      "@main/*": ["./src/main/*"]
+    }
+  },
+  "include": [
+    "src/cli/**/*.ts",
+    "src/shared/**/*.ts",
+    "src/main/services/**/*.ts",
+    "src/main/platform/**/*.ts"
+  ],
+  "exclude": [
+    "src/main/services/config-store/electron-driver.ts",
+    "src/main/services/logger/electron-log-sink.ts",
+    "src/main/platform/electron-paths.ts",
+    "src/main/ipc/**",
+    "src/main/modules/**",
+    "src/main/index.ts"
+  ]
+}

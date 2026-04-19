@@ -42,6 +42,18 @@ export const IPC = {
   TEMPLATE_LOAD: 'template:load',
   TEMPLATE_DELETE: 'template:delete',
 
+  // 任务全部完成事件（主进程→渲染进程）
+  TASK_ALL_COMPLETE: 'task:all-complete',
+
+  // 提示词模板 - 系统内置（文件读写）
+  PROMPT_TEMPLATE_READ: 'prompt:template-read',
+  PROMPT_TEMPLATE_WRITE: 'prompt:template-write',
+
+  // 提示词模板 - 用户自定义（ConfigStore CRUD）
+  PROMPT_TEMPLATE_LIST_CUSTOM: 'prompt:template-list-custom',
+  PROMPT_TEMPLATE_SAVE_CUSTOM: 'prompt:template-save-custom',
+  PROMPT_TEMPLATE_DELETE_CUSTOM: 'prompt:template-delete-custom',
+
   // API 代理
   TASK_IMAGE_SAVED: 'task:image-saved',
   API_CHECK_BALANCE: 'api:check-balance',

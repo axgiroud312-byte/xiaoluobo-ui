@@ -33,6 +33,14 @@ export interface BaseHttpConfig {
   provider: string
 }
 
+export interface PostOptions {
+  skipAuth?: boolean
+}
+
+const REDACTED_KEYS = new Set(['authorization', 'apikey', 'password', 'secret', 'token'])
+const TEXT_SUMMARY_KEYS = new Set(['content', 'detail', 'prompt', 'systemmessage', 'text', 'usermessage'])
+const BINARY_ARRAY_KEYS = new Set(['images', 'productimages', 'referenceimages', 'urls'])
+
 export class BaseHttp {
   private baseUrl: string
   private timeout: number
@@ -59,8 +67,8 @@ export class BaseHttp {
     return this.authToken.length > 0
   }
 
-  async post<T>(path: string, body: unknown): Promise<T> {
-    if (!this.authToken) {
+  async post<T>(path: string, body: unknown, options?: PostOptions): Promise<T> {
+    if (!options?.skipAuth && !this.authToken) {
       throw new ApiError({
         message: `请先在「系统设置」中配置 ${this.provider === 'grasi' ? 'GRASI' : '阿里云'} API 密钥`,
         provider: this.provider,
@@ -70,7 +78,10 @@ export class BaseHttp {
     }
 
     const url = `${this.baseUrl}${path}`
-    this.logger.debug(`POST ${path}`, { body: typeof body === 'string' ? '(string)' : body })
+    this.logger.debug(`POST ${path}`, {
+      body: this.summarizeForLog(body),
+      skipAuth: options?.skipAuth === true
+    })
 
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), this.timeout)
@@ -80,7 +91,7 @@ export class BaseHttp {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(this.authToken ? { Authorization: `Bearer ${this.authToken}` } : {})
+          ...(!options?.skipAuth && this.authToken ? { Authorization: `Bearer ${this.authToken}` } : {})
         },
         body: JSON.stringify(body),
         signal: controller.signal
@@ -95,7 +106,7 @@ export class BaseHttp {
           code: response.status,
           provider: this.provider,
           endpoint: path,
-          detail: errorText,
+          detail: this.toLogString(this.summarizeForLog(errorText, 'detail')),
           retryable: response.status >= 500
         })
       }
@@ -173,6 +184,62 @@ export class BaseHttp {
         endpoint: path,
         retryable: true
       })
+    }
+  }
+
+  private summarizeForLog(value: unknown, key?: string, depth = 0): unknown {
+    if (depth > 3) return '[trimmed]'
+
+    const normalizedKey = key?.trim().toLowerCase()
+    if (normalizedKey && REDACTED_KEYS.has(normalizedKey)) {
+      return '[redacted]'
+    }
+
+    if (typeof value === 'string') {
+      return this.summarizeString(value, normalizedKey)
+    }
+
+    if (Array.isArray(value)) {
+      if (normalizedKey && BINARY_ARRAY_KEYS.has(normalizedKey)) {
+        return `[${value.length} item(s)]`
+      }
+      const sample = value.slice(0, 3).map(item => this.summarizeForLog(item, undefined, depth + 1))
+      return value.length > 3 ? [...sample, `...(${value.length - 3} more)`] : sample
+    }
+
+    if (value && typeof value === 'object') {
+      const summary: Record<string, unknown> = {}
+      for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+        summary[childKey] = this.summarizeForLog(childValue, childKey, depth + 1)
+      }
+      return summary
+    }
+
+    return value
+  }
+
+  private summarizeString(value: string, key?: string): string {
+    if (key && TEXT_SUMMARY_KEYS.has(key)) {
+      return `[text length=${value.length}]`
+    }
+
+    if (value.startsWith('data:')) {
+      return `[data-url length=${value.length}]`
+    }
+
+    if (/^[A-Za-z0-9+/=]+$/.test(value) && value.length > 80) {
+      return `[base64 length=${value.length}]`
+    }
+
+    return value.length > 120 ? `${value.slice(0, 117)}...` : value
+  }
+
+  private toLogString(value: unknown): string {
+    if (typeof value === 'string') return value
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return String(value)
     }
   }
 }

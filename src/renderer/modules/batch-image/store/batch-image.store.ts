@@ -21,6 +21,7 @@ export const useBatchImageStore = defineStore('batchImage', () => {
   // 多类目批量：额外选中的类目列表（不含主类目）
   const extraCategories = ref<string[]>([])
   const randomStyle = ref(false)
+  const randomStyleScope = ref<'category' | 'all'>('category')
 
   // ── 图片设置 ──
   const aspectRatio = ref('1:1')
@@ -148,7 +149,7 @@ export const useBatchImageStore = defineStore('batchImage', () => {
 
   return {
     productImages, productImagePreviews, productNumber, productName,
-    language, productParams, designStyle, extraCategories, randomStyle,
+    language, productParams, designStyle, extraCategories, randomStyle, randomStyleScope,
     aspectRatio, imageSize, runCount,
     imageModel, textModel, visionModel,
     titleConfig, promptGroups, selectedGroupIds, promptGenerating,

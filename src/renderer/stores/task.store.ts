@@ -48,12 +48,12 @@ export const useTaskStore = defineStore('task', () => {
     isRunning.value = true
     try {
       await window.api.task.runAll()
+      // IPC handler 立即返回（后台异步执行），不在此处重置 isRunning
+      // isRunning 的重置由 onComplete / onError 事件驱动
     } catch (err) {
       const ui = useUiStore()
       ui.error((err as Error).message || '任务启动失败')
-    } finally {
       isRunning.value = false
-      await loadTasks()
     }
   }
 
@@ -67,7 +67,9 @@ export const useTaskStore = defineStore('task', () => {
     isRunning.value = true
     try {
       await window.api.task.resume()
-    } finally {
+      // 同 runAll：IPC 立即返回，isRunning 由事件驱动重置
+    } catch (err) {
+      useUiStore().error((err as Error).message || '恢复执行失败')
       isRunning.value = false
     }
   }
@@ -83,9 +85,15 @@ export const useTaskStore = defineStore('task', () => {
 
   unsubs.push(window.api.task.onComplete(async (result: TaskResult) => {
     await loadTasks()
+    // 单个任务完成：显示 toast，不重置 isRunning（多任务时仍有后续任务）
+    useUiStore().success(`任务完成：生成 ${result.imageCount} 张图片`)
+  }))
+
+  unsubs.push(window.api.task.onAllComplete(() => {
+    // 全部任务完成：此时才安全地重置运行状态
     currentProgress.value = null
     isRunning.value = false
-    useUiStore().success(`任务完成：生成 ${result.imageCount} 张图片`)
+    loadTasks()
   }))
 
   unsubs.push(window.api.task.onError(async (error: TaskError) => {
@@ -104,7 +112,7 @@ export const useTaskStore = defineStore('task', () => {
     ui.error(`[${phaseText}] ${error.message || '任务执行出错'}`)
     // 同步最新任务列表，让失败任务的 error 字段更新到 UI
     await loadTasks()
-    if (!error.retryable) {
+    if (!error.retryable && !error.continues) {
       isRunning.value = false
       currentProgress.value = null
     }
@@ -120,6 +128,9 @@ export const useTaskStore = defineStore('task', () => {
     const batchStore = useBatchImageStore()
     batchStore.generatedImages.push({ path: info.path, name: info.name })
   }))
+
+  // 应用启动时恢复上次的任务列表（后台异步，不阻塞 store 创建）
+  loadTasks().catch(() => {})
 
   // Store 销毁时清理所有事件监听
   function $dispose() {

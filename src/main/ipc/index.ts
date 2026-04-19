@@ -1,14 +1,14 @@
 import { ipcMain, dialog, shell, BrowserWindow } from 'electron'
-import { readFile } from 'fs/promises'
-import { extname } from 'path'
+import { mkdir, readFile, writeFile } from 'fs/promises'
+import { dirname, extname } from 'path'
 import { IPC } from '@shared/constants/ipc-channels'
 import { configStore } from '../services/config-store/electron-driver'
-import { getPlatformPaths } from '../platform/paths'
 import { GrasiService } from '../services/api-client/grasi.service'
 import { DashScopeService } from '../services/api-client/dashscope.service'
 import { TaskQueue } from '../services/task-queue/queue'
 import { TaskExecutor } from '../services/task-queue/executor'
 import { TemplateStore } from '../services/template/template-store'
+import { getSystemTemplateFileName, getSystemTemplateReadPaths, getSystemTemplateWritePath } from '../services/template/system-template-paths'
 import { logger } from '../services/logger/logger'
 import type { TaskConfig, TrialGenerateParams, PromptGenerateParams } from '@shared/types/task.types'
 
@@ -30,6 +30,7 @@ function sendToRenderer(channel: string, data: unknown): void {
 // 注册执行器的事件回调 → 转发到渲染进程
 taskExecutor.onProgress((progress) => sendToRenderer(IPC.TASK_PROGRESS, progress))
 taskExecutor.onComplete((result) => sendToRenderer(IPC.TASK_COMPLETE, result))
+taskExecutor.onAllComplete(() => sendToRenderer(IPC.TASK_ALL_COMPLETE, {}))
 taskExecutor.onError((error) => sendToRenderer(IPC.TASK_ERROR, error))
 taskExecutor.onImageSaved((info) => sendToRenderer(IPC.TASK_IMAGE_SAVED, info))
 taskExecutor.getRetryManager().onModelSwitched((info) => sendToRenderer(IPC.TASK_MODEL_SWITCHED, info))
@@ -40,6 +41,7 @@ export function registerAllIpcHandlers(): { shutdown: () => void } {
   registerSettingsHandlers()
   registerTaskHandlers()
   registerPromptHandlers()
+  registerPromptTemplateHandlers()
   registerTemplateHandlers()
   registerApiHandlers()
   logger.info('所有 IPC handler 已注册')
@@ -149,7 +151,7 @@ function registerTaskHandlers(): void {
 
   ipcMain.handle(IPC.TASK_CANCEL, async (_event, taskId: string) => {
     taskQueue.cancel(taskId)
-    taskExecutor.cancel()
+    taskExecutor.cancelTask(taskId)
   })
 
   ipcMain.handle(IPC.TASK_REMOVE, async (_event, taskId: string) => {
@@ -181,20 +183,14 @@ function registerPromptHandlers(): void {
       logger.info('开始生成提示词', { language: params.language })
 
       // 加载语言模板
-      const templateMap: Record<string, string> = { en: 'en.txt', ru: 'ru.txt', es: 'es.txt' }
-      const { join } = require('path')
-      const { readFile: rf } = require('fs/promises')
+      const fileName = getSystemTemplateFileName(params.language) ?? 'en.txt'
 
       let template = ''
-      const fileName = templateMap[params.language] ?? 'en.txt'
-      const platformPaths = getPlatformPaths()
-      const resources = platformPaths.getResourcesDir()
-      const searchPaths = [
-        join(platformPaths.getAppRoot(), 'templates', fileName),
-        resources ? join(resources, 'templates', fileName) : null
-      ].filter(Boolean) as string[]
-      for (const p of searchPaths) {
-        try { template = await rf(p, 'utf-8'); break } catch { /* next */ }
+      for (const p of getSystemTemplateReadPaths(fileName)) {
+        try {
+          template = await readFile(p, 'utf-8')
+          break
+        } catch { /* next */ }
       }
 
       if (!template) {
@@ -209,7 +205,7 @@ function registerPromptHandlers(): void {
         const base64Images: string[] = []
         for (const imgPath of params.productImages) {
           try {
-            const buf = await rf(imgPath)
+            const buf = await readFile(imgPath)
             const ext = imgPath.split('.').pop()?.toLowerCase() ?? 'png'
             const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
             base64Images.push(`data:${mime};base64,${buf.toString('base64')}`)
@@ -238,15 +234,77 @@ function registerPromptHandlers(): void {
     } catch (err) {
       const message = (err as Error).message || '提示词生成失败'
       logger.error('提示词生成失败', err as Error)
-      // 通过错误事件通知渲染进程
+      // 只通过事件通知渲染进程，不再重复 throw
+      // （throw 会导致 IPC rejection 在 batch-image.store 的 catch 里再次弹 Toast）
       sendToRenderer(IPC.TASK_ERROR, {
         taskId: '',
         phase: 'prompt-generation',
         message,
         retryable: true
       })
-      throw err
     }
+  })
+}
+
+// ── 提示词模板文件读写 ──
+
+function registerPromptTemplateHandlers(): void {
+  ipcMain.handle(IPC.PROMPT_TEMPLATE_READ, async (_event, id: string) => {
+    const fileName = getSystemTemplateFileName(id)
+    if (!fileName) throw new Error('不支持的系统模板：' + id)
+
+    for (const p of getSystemTemplateReadPaths(fileName)) {
+      try {
+        return await readFile(p, 'utf-8')
+      } catch { /* next */ }
+    }
+
+    throw new Error(`系统模板不存在：${id}`)
+  })
+
+  ipcMain.handle(IPC.PROMPT_TEMPLATE_WRITE, async (_event, id: string, content: string) => {
+    const fileName = getSystemTemplateFileName(id)
+    if (!fileName) throw new Error('不支持的系统模板：' + id)
+    const p = getSystemTemplateWritePath(fileName)
+    await mkdir(dirname(p), { recursive: true })
+    await writeFile(p, content, 'utf-8')
+    logger.info('系统提示词模板已保存', { id, path: p })
+  })
+
+  // 自定义模板 CRUD
+  ipcMain.handle(IPC.PROMPT_TEMPLATE_LIST_CUSTOM, async () => {
+    return configStore.getPromptTemplates()
+  })
+
+  ipcMain.handle(IPC.PROMPT_TEMPLATE_SAVE_CUSTOM, async (
+    _event,
+    id: string | null,
+    name: string,
+    content: string
+  ) => {
+    const templates = configStore.getPromptTemplates()
+    const now = Date.now()
+    if (id) {
+      // 更新
+      const idx = templates.findIndex(t => t.id === id)
+      if (idx >= 0) {
+        templates[idx] = { ...templates[idx], name, content, updatedAt: now }
+      } else {
+        templates.push({ id, name, content, createdAt: now, updatedAt: now })
+      }
+    } else {
+      // 新建
+      const newId = crypto.randomUUID()
+      templates.push({ id: newId, name, content, createdAt: now, updatedAt: now })
+    }
+    configStore.setPromptTemplates(templates)
+    return templates
+  })
+
+  ipcMain.handle(IPC.PROMPT_TEMPLATE_DELETE_CUSTOM, async (_event, id: string) => {
+    const templates = configStore.getPromptTemplates().filter(t => t.id !== id)
+    configStore.setPromptTemplates(templates)
+    return templates
   })
 }
 

@@ -269,11 +269,9 @@ export class GrasiService {
     if (!token) {
       throw new Error('未配置 GRASI token，请在设置页填写')
     }
-    // getCredits 用 body.token 鉴权，不需要 Bearer；但 BaseHttp.post 强制要求 authToken 存在，
-    // 故借用 apiKey 绕过该检查（服务端会忽略这个无关的 Bearer）
     const response = await this.http.post<CreditsResponse>('/client/openapi/getCredits', {
       token
-    })
+    }, { skipAuth: true })
     this.logger.info(`账户余额查询响应: code=${response.code}, msg=${response.msg}, credits=${response.data?.credits}`)
     if (response.code !== 0 && response.code !== undefined) {
       throw new Error(`GRASI 接口错误: ${response.msg || 'code=' + response.code}`)

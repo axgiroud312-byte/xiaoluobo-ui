@@ -1,4 +1,4 @@
-import { readFile } from 'fs/promises'
+import { readFile, appendFile } from 'fs/promises'
 import { extname, join } from 'path'
 import { TaskQueue } from './queue'
 import { GrasiService } from '../api-client/grasi.service'
@@ -9,6 +9,7 @@ import { RetryManager } from '../retry/retry-manager'
 import { ConfigStore } from '../config-store/store'
 import { Logger } from '../logger/logger'
 import { getPlatformPaths } from '../../platform/paths'
+import { getSystemTemplateReadPaths, getSystemTemplateFileName } from '../template/system-template-paths'
 import type {
   TaskInfo, TaskProgress, TaskResult, TaskError,
   PromptGroup, Checkpoint, TrialGenerateParams
@@ -33,9 +34,12 @@ export class TaskExecutor {
   private paused = false
   private cancelled = false
   private running = false
+  private currentTaskId: string | null = null
+  private cancelledTaskIds = new Set<string>()
 
   private progressCallbacks: ProgressCallback[] = []
   private completeCallbacks: CompleteCallback[] = []
+  private allCompleteCallbacks: Array<() => void> = []
   private errorCallbacks: ErrorCallback[] = []
   private imageSavedCallbacks: ImageSavedCallback[] = []
 
@@ -60,6 +64,7 @@ export class TaskExecutor {
 
   onProgress(cb: ProgressCallback): void { this.progressCallbacks.push(cb) }
   onComplete(cb: CompleteCallback): void { this.completeCallbacks.push(cb) }
+  onAllComplete(cb: () => void): void { this.allCompleteCallbacks.push(cb) }
   onError(cb: ErrorCallback): void { this.errorCallbacks.push(cb) }
   onImageSaved(cb: ImageSavedCallback): void { this.imageSavedCallbacks.push(cb) }
 
@@ -98,6 +103,7 @@ export class TaskExecutor {
         if (!task) break
 
         outerIndex++
+        this.currentTaskId = task.id
 
         try {
           await this.executeTask(task, outerIndex, totalTasks)
@@ -109,11 +115,15 @@ export class TaskExecutor {
             message: (error as Error).message,
             retryable: false
           })
+        } finally {
+          this.finishTask(task.id)
         }
       }
     } finally {
       this.running = false
       this.logger.info('全部任务执行结束')
+      // 触发"全部完成"事件，让 UI 正确重置 isRunning
+      for (const cb of this.allCompleteCallbacks) cb()
     }
   }
 
@@ -138,8 +148,9 @@ export class TaskExecutor {
       })
 
       const task = this.queue.getTask(checkpoint.taskId)
-      if (task) {
+      if (task && task.status !== 'cancelled') {
         this.running = true
+        this.currentTaskId = task.id
         try {
           await this.executeTask(task, checkpoint.outerIndex, 1, {
             startInner: checkpoint.innerIndex,
@@ -156,8 +167,8 @@ export class TaskExecutor {
             retryable: false
           })
         } finally {
-          this.configStore.setCheckpoint(null)
           this.running = false
+          this.finishTask(task.id)
         }
       } else {
         this.logger.warn('检查点对应的任务不存在，清除检查点')
@@ -173,6 +184,15 @@ export class TaskExecutor {
   cancel(): void {
     this.cancelled = true
     this.paused = false
+  }
+
+  cancelTask(taskId: string): void {
+    this.cancelledTaskIds.add(taskId)
+    this.clearCheckpointForTask(taskId)
+    this.logger.info('已请求取消任务', {
+      id: taskId,
+      running: this.currentTaskId === taskId
+    })
   }
 
   // 试生成：用指定配置生成1张预览图
@@ -264,21 +284,31 @@ export class TaskExecutor {
     const config = task.config
     const basePath = this.configStore.getNestedSetting('output.basePath') as string
 
+    if (this.isTaskCancelled(task.id)) {
+      this.clearCheckpointForTask(task.id)
+      return
+    }
+
     // 创建外层任务目录
     const taskDir = await this.outputWriter.initTaskDir(basePath, config.productNumber, outerIndex)
 
-    // 将产品图片转为 base64
-    const base64Images = await this.loadImagesAsBase64(config.productImages)
+    // 同一批本地图片需要喂给两个不同协议：
+    // 1. GRASI 生图接口使用纯 base64
+    // 2. DashScope OpenAI 兼容视觉接口要求 data URL
+    const referenceImages = await this.loadImagesAsBase64(config.productImages)
+    const promptImages = await this.loadImagesAsDataUrls(config.productImages)
 
     // 加载语言模板
     const template = await this.loadLanguageTemplate(config.language)
 
     let selectedGroups: PromptGroup[] = resumeFrom?.cachedGroups ?? []
     let titlePromise: Promise<string[]> | null = null
+    let savedCount = 0  // 实际成功保存的图片数（Bug E 修复）
 
     // ── 标题生成（并行启动，恢复时跳过） ──
     if (config.titleConfig.platform && !resumeFrom) {
-      titlePromise = this.generateTitles(config)
+      const titleTemplate = await this.loadRequiredLanguageTemplate('title', '标题模板')
+      titlePromise = this.generateTitles(config, titleTemplate)
       // 预挂 handler 防止主流程提前抛错时这个并行 promise 变成 UnhandledPromiseRejection
       // 真实错误由下方 `await titlePromise` 的 try/catch 处理
       titlePromise.catch(() => {})
@@ -291,7 +321,7 @@ export class TaskExecutor {
     }
 
     for (let inner = startInner; inner <= config.runCount; inner++) {
-      if (this.paused || this.cancelled) break
+      if (this.paused || this.shouldStopTask(task.id)) break
 
       // 创建内层迭代目录
       const iterDir = await this.outputWriter.initIterationDir(
@@ -301,11 +331,13 @@ export class TaskExecutor {
       // 确定设计风格
       let style = config.designStyle.style ?? config.designStyle.category
       if (config.randomStyle) {
-        style = this.pickRandomStyle(config.designStyle.category)
+        style = this.pickRandomStyle(config.designStyle.category, config.randomStyleScope)
       }
 
-      // 生成提示词（首次或随机风格时，但恢复时有缓存则跳过）
-      const needPrompt = (inner === 1 || config.randomStyle) && selectedGroups.length === 0
+      // 生成提示词：首次迭代必须生成；随机风格模式每次循环都要重新生成（因为风格不同）
+      // 恢复时若有缓存（cachedGroups），仅第一次迭代跳过生成
+      const hasCache = resumeFrom && inner === resumeFrom.startInner && resumeFrom.cachedGroups.length > 0
+      const needPrompt = !hasCache && (inner === 1 || config.randomStyle)
       if (needPrompt) {
         const userMessage = `产品名称：${config.productName}\n设计风格：${style}\n产品参数：${config.productParams}`
 
@@ -321,12 +353,12 @@ export class TaskExecutor {
 
         let response: { content: string }
 
-        if (base64Images.length > 0) {
+        if (promptImages.length > 0) {
           response = await this.dashScope.visionCompletion({
             model: config.visionModel,
             systemMessage: template,
             userMessage,
-            images: base64Images
+            images: promptImages
           })
         } else {
           response = await this.dashScope.chatCompletion({
@@ -336,7 +368,9 @@ export class TaskExecutor {
           })
         }
 
-        const promptGroups = this.dashScope.parsePromptGroups(response.content)
+        if (this.shouldStopTask(task.id)) break
+
+        const promptGroups = this.normalizeColorTone(this.dashScope.parsePromptGroups(response.content))
 
         // 首次迭代：需要用户选择提示词组
         if (inner === 1 && !config.selectedGroupIds) {
@@ -359,10 +393,20 @@ export class TaskExecutor {
       const startGi = isResumeIteration ? resumeFrom!.startGroup : 0
 
       for (let gi = startGi; gi < selectedGroups.length; gi++) {
-        if (this.paused || this.cancelled) break
+        if (this.paused || this.shouldStopTask(task.id)) break
 
         const group = selectedGroups[gi]
-        const prompt = `根据以下要求生产跨境电商详情页主图：${JSON.stringify(group)}`
+        // 将视觉呈现方案前置，让图片模型优先读取最重要的内容；颜色紧跟其后形成强约束
+        const prompt = [
+          group.visualPresentation,
+          `Design Style: ${group.designStyle}`,
+          `Color Palette: ${group.colorTone}`,
+          `Page Type: ${group.pageAttribute}`,
+          `Headline: "${group.mainTitle}"`,
+          `Subtitle: "${group.subtitleText}"`,
+          `Font: ${group.textAttributes.headlineFont} (headline), ${group.textAttributes.bodyFont} (body)`,
+          `Text Color: ${group.textAttributes.textColor}, Alignment: ${group.textAttributes.textAlignment}`
+        ].join('\n')
 
         this.emitProgress({
           taskId: task.id,
@@ -374,30 +418,42 @@ export class TaskExecutor {
           message: `正在生成第 ${gi + 1}/${selectedGroups.length} 张图片（任务 ${outerIndex}/${totalTasks}，第 ${inner} 次循环）`
         })
 
+        let timeoutHandle: ReturnType<typeof setTimeout> | null = null
         try {
-          const { result } = await this.retryManager.executeWithRetry(
-            async (model) => {
-              const drawTaskId = await this.grasi.submitImage({
-                model,
-                prompt,
-                aspectRatio: config.aspectRatio,
-                imageSize: config.imageSize,
-                referenceImages: base64Images
-              })
-              return this.grasi.pollResult(drawTaskId)
-            },
-            'image',
-            config.imageModel
-          )
+          const { result } = await Promise.race([
+            this.retryManager.executeWithRetry(
+              async (model) => {
+                const drawTaskId = await this.grasi.submitImage({
+                  model,
+                  prompt,
+                  aspectRatio: config.aspectRatio,
+                  imageSize: config.imageSize,
+                  referenceImages
+                })
+                return this.grasi.pollResult(drawTaskId)
+              },
+              'image',
+              config.imageModel
+            ),
+            new Promise<never>((_, reject) => {
+              timeoutHandle = setTimeout(() => reject(new Error('IMAGE_TIMEOUT')), 120_000)
+            })
+          ])
+          if (timeoutHandle) clearTimeout(timeoutHandle)
+
+          if (this.shouldStopTask(task.id)) break
 
           if (result.status === 'succeeded') {
             const savedPaths = await this.downloader.downloadAll(result.imageUrls, iterDir, imageSeq)
+            savedCount += savedPaths.length  // 只计实际下载成功数（Bug E 修复）
             imageSeq += result.imageUrls.length
             // 每张图下载完成 emit 一次，UI 端可实时追加到预览档案馆
             for (const p of savedPaths) {
               this.emitImageSaved({ taskId: task.id, path: p, name: p.split('/').pop() ?? '' })
             }
           }
+
+          if (this.shouldStopTask(task.id)) break
 
           // 保存检查点
           this.configStore.setCheckpoint({
@@ -411,16 +467,37 @@ export class TaskExecutor {
           })
 
         } catch (error) {
-          this.logger.warn(`图片生成失败 (gi=${gi + 1}/${selectedGroups.length}): ${(error as Error).message}`)
+          if (timeoutHandle) clearTimeout(timeoutHandle)
+          const isTimeout = (error as Error).message === 'IMAGE_TIMEOUT'
+          if (isTimeout) {
+            // 超时跳过：记录失败信息，继续下一张
+            const entry = JSON.stringify({ group: gi + 1, pageAttribute: group.pageAttribute, reason: 'timeout' })
+            await appendFile(join(iterDir, 'failed.json'), entry + '\n').catch(() => {})
+            this.logger.warn(`图片生成超时，已跳过 (gi=${gi + 1})`, { pageAttribute: group.pageAttribute })
+          } else {
+            this.logger.warn(`图片生成失败 (gi=${gi + 1}/${selectedGroups.length}): ${(error as Error).message}`)
+          }
           this.emitError({
             taskId: task.id,
             phase: 'image-generation',
-            message: (error as Error).message,
+            message: isTimeout ? `第${gi + 1}张图片生成超时（已跳过）` : (error as Error).message,
             model: config.imageModel,
-            retryable: false
+            retryable: false,
+            continues: true
           })
         }
       }
+    }
+
+    if (this.isTaskCancelled(task.id)) {
+      this.clearCheckpointForTask(task.id)
+      this.logger.info('任务已取消，跳过收尾', { id: task.id })
+      return
+    }
+
+    if (this.cancelled) {
+      this.logger.info('执行器已取消，保留检查点并跳过收尾', { id: task.id })
+      return
     }
 
     // 等待标题生成完成并保存
@@ -433,6 +510,17 @@ export class TaskExecutor {
       }
     }
 
+    if (this.isTaskCancelled(task.id)) {
+      this.clearCheckpointForTask(task.id)
+      this.logger.info('任务已取消，跳过完成标记', { id: task.id })
+      return
+    }
+
+    if (this.cancelled) {
+      this.logger.info('执行器已取消，保留检查点并跳过完成标记', { id: task.id })
+      return
+    }
+
     // 清除检查点
     this.configStore.setCheckpoint(null)
 
@@ -442,7 +530,7 @@ export class TaskExecutor {
     const result: TaskResult = {
       taskId: task.id,
       outputPath: taskDir,
-      imageCount: selectedGroups.length * config.runCount,
+      imageCount: savedCount,
       titles: [],
       duration: Date.now() - (task.startedAt ?? Date.now())
     }
@@ -452,15 +540,15 @@ export class TaskExecutor {
 
   // ── 辅助方法 ──
 
-  // 加载产品图片为 base64
+  // 加载产品图片为纯 base64（无 data: 前缀）
+  // nano-banana 的 urls 字段期望 HTTP URL 或纯 base64 字符串
+  // data URI 格式（data:image/png;base64,...）会被当作无效 URL 静默忽略
   private async loadImagesAsBase64(paths: string[]): Promise<string[]> {
     const results: string[] = []
     for (const p of paths) {
       try {
         const buffer = await readFile(p)
-        const ext = extname(p).slice(1).toLowerCase()
-        const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
-        results.push(`data:${mime};base64,${buffer.toString('base64')}`)
+        results.push(buffer.toString('base64'))
       } catch (error) {
         this.logger.warn('读取图片失败', { path: p })
       }
@@ -468,24 +556,35 @@ export class TaskExecutor {
     return results
   }
 
-  // 加载语言模板文件
-  private async loadLanguageTemplate(language: string): Promise<string> {
-    const templateMap: Record<string, string> = {
-      en: 'en.txt',
-      ru: 'ru.txt',
-      es: 'es.txt'
+  // DashScope OpenAI 兼容视觉接口要求 image_url.url 为 data URL
+  private async loadImagesAsDataUrls(paths: string[]): Promise<string[]> {
+    const results: string[] = []
+    for (const p of paths) {
+      try {
+        const buffer = await readFile(p)
+        const ext = extname(p).slice(1).toLowerCase()
+        const mimeMap: Record<string, string> = {
+          jpg: 'image/jpeg',
+          jpeg: 'image/jpeg',
+          png: 'image/png',
+          webp: 'image/webp',
+          gif: 'image/gif',
+          bmp: 'image/bmp'
+        }
+        const mime = mimeMap[ext] ?? 'image/png'
+        results.push(`data:${mime};base64,${buffer.toString('base64')}`)
+      } catch {
+        this.logger.warn('读取图片失败', { path: p })
+      }
     }
-    const fileName = templateMap[language] ?? 'en.txt'
+    return results
+  }
 
-    // 开发环境从项目根目录读取，生产环境从 resources 读取
-    const paths = getPlatformPaths()
-    const resources = paths.getResourcesDir()
-    const basePaths = [
-      join(paths.getAppRoot(), 'templates', fileName),
-      resources ? join(resources, 'templates', fileName) : null
-    ].filter(Boolean) as string[]
+  // 加载语言模板文件（支持 en/ru/es + title）
+  private async loadLanguageTemplate(language: string): Promise<string> {
+    const fileName = getSystemTemplateFileName(language) ?? 'en.txt'
 
-    for (const p of basePaths) {
+    for (const p of getSystemTemplateReadPaths(fileName)) {
       try {
         return await readFile(p, 'utf-8')
       } catch { /* 尝试下一个路径 */ }
@@ -495,28 +594,23 @@ export class TaskExecutor {
     return ''
   }
 
+  private async loadRequiredLanguageTemplate(language: string, label: string): Promise<string> {
+    const template = await this.loadLanguageTemplate(language)
+    if (template.trim().length > 0) return template
+
+    const fileName = getSystemTemplateFileName(language) ?? 'en.txt'
+    throw new Error(`${label} ${fileName} 未找到或为空，请检查 templates 目录`)
+  }
+
   // 生成标题（并行任务）
-  private async generateTitles(config: TaskInfo['config']): Promise<string[]> {
+  private async generateTitles(config: TaskInfo['config'], titleTemplate: string): Promise<string[]> {
     const tc = config.titleConfig
-    const prompt = `你是一位专业的电商运营大师，需要根据提供的信息生成符合要求的产品上架链接标题。
-
-以下是相关信息：
-<产品名称>${config.productName}</产品名称>
-<电商平台>${tc.platform}</电商平台>
-<受众地区>${tc.region}</受众地区>
-<标题数量>${tc.titleCount}</标题数量>
-<标题字符数>${tc.titleCharLimit}</标题字符数>
-
-生成标题时，请严格遵循以下规则：
-1. 标题需符合对应电商平台的流行趋势和高搜索率关键词特点。
-2. 标题必须包含产品核心信息，与产品高度相关。
-3. 标题需使用受众地区的语言，确保目标用户能够理解。
-4. 标题不得包含任何违规内容。
-5. 标题中不得出现标点符号和特殊字符。
-6. 所有生成的标题不得重复。
-7. 每条标题的字符数量需严格符合要求。
-
-请生成${tc.titleCount}条符合要求的标题，每条标题单独一行，直接输出结果。`
+    const prompt = titleTemplate
+      .replace(/\{\{PRODUCT_NAME\}\}/g, config.productName)
+      .replace(/\{\{PLATFORM\}\}/g, tc.platform)
+      .replace(/\{\{REGION\}\}/g, tc.region)
+      .replace(/\{\{TITLE_COUNT\}\}/g, String(tc.titleCount))
+      .replace(/\{\{TITLE_CHAR_LIMIT\}\}/g, String(tc.titleCharLimit))
 
     const response = await this.dashScope.chatCompletion({
       model: config.textModel,
@@ -531,17 +625,29 @@ export class TaskExecutor {
       .filter(line => line.length > 0)
   }
 
-  // 从类目中随机抽取风格
-  private pickRandomStyle(category: string): string {
+  // 从类目中随机抽取风格，scope='all' 时从所有类目里随机
+  private pickRandomStyle(category: string, scope: 'category' | 'all' = 'category'): string {
+    if (scope === 'all') {
+      const allStyles = DESIGN_CATEGORIES.flatMap(c => c.styles)
+      const style = allStyles[Math.floor(Math.random() * allStyles.length)]
+      this.logger.info('随机抽取风格（全类目）', { style })
+      return style
+    }
     const cat = DESIGN_CATEGORIES.find(c => c.name === category)
     if (!cat || cat.styles.length === 0) {
       this.logger.warn('未找到类目风格列表，使用类目名', { category })
       return category
     }
-    const idx = Math.floor(Math.random() * cat.styles.length)
-    const style = cat.styles[idx]
+    const style = cat.styles[Math.floor(Math.random() * cat.styles.length)]
     this.logger.info('随机抽取风格', { category, style })
     return style
+  }
+
+  // 取第1组的 colorTone 作为基准，强制统一所有组，防止大模型输出色调不一致
+  private normalizeColorTone(groups: PromptGroup[]): PromptGroup[] {
+    if (groups.length === 0) return groups
+    const baseColor = groups[0].colorTone
+    return groups.map(g => ({ ...g, colorTone: baseColor }))
   }
 
   // 计算总进度百分比
@@ -551,6 +657,7 @@ export class TaskExecutor {
     groupCur: number, groupTotal: number
   ): number {
     const totalSteps = outerTotal * innerTotal * groupTotal
+    if (totalSteps === 0) return 0  // 防止除零，选中组为 0 时返回 0%
     const currentStep = ((outerCur - 1) * innerTotal * groupTotal)
       + ((innerCur - 1) * groupTotal)
       + groupCur
@@ -563,5 +670,27 @@ export class TaskExecutor {
 
   private emitError(error: TaskError): void {
     for (const cb of this.errorCallbacks) cb(error)
+  }
+
+  private isTaskCancelled(taskId: string): boolean {
+    return this.cancelledTaskIds.has(taskId)
+  }
+
+  private shouldStopTask(taskId: string): boolean {
+    return this.cancelled || this.isTaskCancelled(taskId)
+  }
+
+  private finishTask(taskId: string): void {
+    if (this.currentTaskId === taskId) {
+      this.currentTaskId = null
+    }
+    this.cancelledTaskIds.delete(taskId)
+  }
+
+  private clearCheckpointForTask(taskId: string): void {
+    const checkpoint = this.configStore.getCheckpoint()
+    if (checkpoint?.taskId === taskId) {
+      this.configStore.setCheckpoint(null)
+    }
   }
 }

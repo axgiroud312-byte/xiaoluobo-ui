@@ -44,7 +44,7 @@ function isSelected(slideNumber: number): boolean {
         :class="[
           isSelected(group.slideNumber)
             ? 'border-2 border-brand-gold bg-brand-gold/5 shadow-sm'
-            : 'border border-ui-border bg-white hover:border-brand-gold/50 group cursor-pointer'
+            : 'border border-ui-border bg-ui-hover-bg hover:border-brand-gold/50 group cursor-pointer'
         ]"
         @click="store.toggleGroupSelection(group.slideNumber)"
       >
@@ -83,7 +83,7 @@ function isSelected(slideNumber: number): boolean {
         :class="[
           isSelected(attr.slideNumber)
             ? 'border-2 border-brand-gold bg-brand-gold/5 shadow-sm'
-            : 'border border-ui-border bg-white hover:border-brand-gold/50 group'
+            : 'border border-ui-border bg-ui-hover-bg hover:border-brand-gold/50 group'
         ]"
         @click="store.toggleGroupSelection(attr.slideNumber)"
       >

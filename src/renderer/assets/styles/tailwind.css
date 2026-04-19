@@ -5,9 +5,12 @@
 @layer base {
   body {
     font-family: 'Noto Sans SC', sans-serif;
-    color: #0F172A;
+    background-color: #0A0C12;
+    color: #E8ECF4;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
+
   h1, h2, h3, .serif-heading {
     font-family: 'Noto Serif SC', serif;
     letter-spacing: -0.02em;
@@ -15,59 +18,86 @@
 }
 
 @layer components {
-  /* 通用卡片 */
+  /* ── 卡片 ── */
   .app-card {
-    @apply bg-white border border-ui-border rounded-xl shadow-sm transition-all duration-300;
+    @apply rounded-xl transition-all duration-300;
+    background: #1C2133;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.05), 0 2px 8px rgba(0,0,0,0.40);
   }
   .app-card:hover {
-    @apply border-brand-gold shadow-card-hover;
+    border-color: rgba(201, 168, 76, 0.28);
+    box-shadow: 0 0 0 1px rgba(201,168,76,0.18), 0 16px 48px rgba(0,0,0,0.50);
   }
 
-  /* 品牌黄色按钮 */
+  /* ── 主按钮（香槟金）── */
   .yellow-button {
-    @apply rounded-lg bg-brand-gold text-ui-deep-blue px-6 py-3 font-bold transition-all
-           hover:bg-brand-gold-hover active:scale-95 flex items-center justify-center gap-2
-           shadow-sm shadow-brand-gold/20;
+    @apply rounded-lg px-6 py-2.5 font-bold transition-all active:scale-95
+           flex items-center justify-center gap-2 text-sm;
+    background: linear-gradient(135deg, #C9A84C 0%, #B8942A 100%);
+    color: #0A0C12;
+    box-shadow: 0 0 0 1px rgba(201,168,76,0.30), 0 4px 16px rgba(201,168,76,0.20);
+  }
+  .yellow-button:hover {
+    background: linear-gradient(135deg, #D4B96A 0%, #C9A84C 100%);
+    box-shadow: 0 0 0 1px rgba(212,185,106,0.45), 0 8px 24px rgba(201,168,76,0.30);
+  }
+  .yellow-button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
-  /* 幽灵按钮 */
+  /* ── 幽灵按钮 ── */
   .ghost-button {
-    @apply rounded-lg border border-ui-border bg-white px-4 py-2 font-medium text-ui-deep-blue
-           transition-all hover:border-brand-gold hover:bg-ui-sidebar-bg active:scale-95
-           flex items-center justify-center gap-2;
+    @apply rounded-lg px-4 py-2 font-medium transition-all active:scale-95
+           flex items-center justify-center gap-2 text-sm;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #E8ECF4;
+  }
+  .ghost-button:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(201, 168, 76, 0.35);
+    color: #F0EDEB;
+  }
+  .ghost-button:disabled {
+    opacity: 0.40;
+    cursor: not-allowed;
   }
 
-  /* 表单标签（设计稿统一风格） */
+  /* ── 表单标签 ── */
   .form-label {
-    @apply font-black text-[10px] text-ui-muted-blue uppercase tracking-[0.2em] mb-3 block;
+    @apply font-black text-[10px] uppercase tracking-[0.2em] mb-3 block;
+    color: #7A85A0;
   }
 
-  /* 定制滚动条 */
-  .custom-scrollbar::-webkit-scrollbar { width: 6px; }
-  .custom-scrollbar::-webkit-scrollbar-track { background: #F1F5F9; }
-  .custom-scrollbar::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 10px; }
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #FFD700; }
+  /* ── 自定义滚动条 ── */
+  .custom-scrollbar::-webkit-scrollbar { width: 5px; }
+  .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #C9A84C; }
 }
 
-/* 全局滚动条 */
-::-webkit-scrollbar {
-  width: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+/* ── 全局滚动条 ── */
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: rgba(255, 255, 255, 0.10);
   border-radius: 3px;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: #FFD700;
-}
+::-webkit-scrollbar-thumb:hover { background: #C9A84C; }
 
-/* macOS 拖拽区域 */
-.drag-region {
-  -webkit-app-region: drag;
+/* ── macOS 拖拽区域 ── */
+.drag-region  { -webkit-app-region: drag; }
+.no-drag      { -webkit-app-region: no-drag; }
+
+/* ── 金色光泽动画（顶栏高光线） ── */
+@keyframes shimmer {
+  0%   { opacity: 0.4; }
+  50%  { opacity: 0.9; }
+  100% { opacity: 0.4; }
 }
-.no-drag {
-  -webkit-app-region: no-drag;
-}
+.gold-shimmer { animation: shimmer 3s ease-in-out infinite; }

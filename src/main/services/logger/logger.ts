@@ -1,8 +1,30 @@
-import log from 'electron-log'
+// Logger 抽象：通过可替换的 sink 对接底层日志实现
+// 默认 sink 写入 console（适合 CLI 等纯 Node 环境）
+// GUI 端可通过 setLogSink 替换为 electron-log（见 electron-log-sink.ts）
 
-// 配置 electron-log
-log.transports.file.maxSize = 5 * 1024 * 1024 // 5MB
-log.transports.file.format = '[{y}-{m}-{d} {h}:{i}:{s}] [{level}] {text}'
+export interface ILogSink {
+  info(text: string, data?: unknown): void
+  warn(text: string, data?: unknown): void
+  error(text: string, error?: unknown, data?: unknown): void
+  debug(text: string, data?: unknown): void
+}
+
+const consoleSink: ILogSink = {
+  info: (t, d) => (d !== undefined ? console.log(t, d) : console.log(t)),
+  warn: (t, d) => (d !== undefined ? console.warn(t, d) : console.warn(t)),
+  error: (t, e, d) => {
+    if (e && d) console.error(t, e, d)
+    else if (e) console.error(t, e)
+    else console.error(t)
+  },
+  debug: (t, d) => (d !== undefined ? console.debug(t, d) : console.debug(t))
+}
+
+let globalSink: ILogSink = consoleSink
+
+export function setLogSink(sink: ILogSink): void {
+  globalSink = sink
+}
 
 export class Logger {
   private scope: string
@@ -17,37 +39,19 @@ export class Logger {
   }
 
   info(message: string, data?: unknown): void {
-    if (data) {
-      log.info(`[${this.scope}] ${message}`, data)
-    } else {
-      log.info(`[${this.scope}] ${message}`)
-    }
+    globalSink.info(`[${this.scope}] ${message}`, data)
   }
 
   warn(message: string, data?: unknown): void {
-    if (data) {
-      log.warn(`[${this.scope}] ${message}`, data)
-    } else {
-      log.warn(`[${this.scope}] ${message}`)
-    }
+    globalSink.warn(`[${this.scope}] ${message}`, data)
   }
 
   error(message: string, error?: Error | unknown, data?: unknown): void {
-    if (error && data) {
-      log.error(`[${this.scope}] ${message}`, error, data)
-    } else if (error) {
-      log.error(`[${this.scope}] ${message}`, error)
-    } else {
-      log.error(`[${this.scope}] ${message}`)
-    }
+    globalSink.error(`[${this.scope}] ${message}`, error, data)
   }
 
   debug(message: string, data?: unknown): void {
-    if (data) {
-      log.debug(`[${this.scope}] ${message}`, data)
-    } else {
-      log.debug(`[${this.scope}] ${message}`)
-    }
+    globalSink.debug(`[${this.scope}] ${message}`, data)
   }
 }
 
